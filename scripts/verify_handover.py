@@ -18,6 +18,10 @@ import verify_resident_tabs as base  # noqa: E402
 
 base.PORT = 8797
 base.BASE = f"http://127.0.0.1:{base.PORT}"
+if os.environ.get("BASE_URL"):
+    # 公開ページに向けて流す（DB とログインは今までどおり偽物に差し替える＝本番の DB には繋がない）。
+    # 配信された画面と部品の組み合わせ（版番号の上げ忘れなど）を確かめるため。
+    base.BASE = os.environ["BASE_URL"].rstrip("/")
 GH, DATE, NEXT = base.GH, "2026-09-04", "2026-09-05"
 SHOTS = Path(os.environ.get("SHOT_DIR", "/tmp"))
 EVIL = '<img src=x onerror="window.__pwned=1">昼食は完食'
