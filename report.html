@@ -168,8 +168,16 @@
     .handover-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.7; color: #2c3e50; }
     .handover-fixed { padding: 8px 10px; border-radius: 8px; background: #fff3d6; border: 1px solid #e6c36a; }
     .handover-fixed .handover-text { font-weight: bold; }
+    .handover-sheet { padding: 8px 10px; border-radius: 8px; background: #eef5fc; border: 1px solid #a9c6e4; }
+    .handover-sheet .handover-head { color: #1f4e79; }
+    .handover-sheet-line { margin-top: 6px; }
+    .handover-label { display: inline-block; font-size: 12px; font-weight: bold; color: #1f4e79; background: #d9e8f7; border-radius: 4px; padding: 1px 8px; }
+    .handover-base .handover-label { color: #5a4a2a; background: #f1e7d0; }
+    .handover-strong { font-weight: bold; text-decoration: underline; }
+    .handover-until { font-size: 13px; color: #666; margin-left: 4px; white-space: nowrap; }
     .handover-lastday { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 6px; background: #c0392b; color: #fff; font-size: 12px; font-weight: bold; }
     .handover-prev summary { cursor: pointer; font-size: 13px; color: #666; min-height: 44px; display: flex; align-items: center; }
+    .handover-base summary { cursor: pointer; font-size: 14px; font-weight: bold; color: #5a4a2a; min-height: 44px; display: flex; align-items: center; }
     .handover-link { display: inline-flex; align-items: center; min-height: 44px; font-size: 13px; color: #9a4a0c; }
     .handover-linkline { margin: 0 0 4px; }
     #handover-band .handover-status { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
@@ -1153,6 +1161,33 @@
         if (f.lastDay) head.appendChild(hoEl('span', 'handover-lastday', '今日まで'));
         item.appendChild(hoEl('div', 'handover-text', f.body));
       });
+      // 固定申し送り・看護からの申し送り（A3 の申し送り書と同じ中身）。
+      // 看護の指示と期間つきの特記事項は最初から見せる。ずっと出す文（特記事項・生理期間・食事）は長いので、押すと開く。
+      const sheet = mine.sheet || { nurse: [], dated: [], base: [] };
+      const sheetLine = (parent, x) => {
+        const line = parent.appendChild(hoEl('div', 'handover-sheet-line'));
+        if (x.label) line.appendChild(hoEl('span', 'handover-label', x.label));
+        const text = line.appendChild(hoEl('div', 'handover-text'));
+        HandoverView.emphasis(x.body).forEach(part => {
+          text.appendChild(hoEl(part.strong ? 'strong' : 'span', part.strong ? 'handover-strong' : null, part.text));
+        });
+        if (x.until) text.appendChild(hoEl('span', 'handover-until', `（${x.until}）`));
+      };
+      if (sheet.nurse.length) {
+        const item = box.appendChild(hoEl('div', 'handover-item handover-sheet'));
+        item.appendChild(hoEl('div', 'handover-head', '看護からの申し送り'));
+        sheet.nurse.forEach(x => sheetLine(item, x));
+      }
+      if (sheet.dated.length) {
+        const item = box.appendChild(hoEl('div', 'handover-item handover-sheet'));
+        item.appendChild(hoEl('div', 'handover-head', '固定申し送り（期間つき）'));
+        sheet.dated.forEach(x => sheetLine(item, x));
+      }
+      if (sheet.base.length) {
+        const det = box.appendChild(hoEl('details', 'handover-item handover-base'));
+        det.appendChild(hoEl('summary', null, `固定申し送り（${sheet.base.map(x => x.label).join('・')}）を開く`));
+        sheet.base.forEach(x => sheetLine(det, x));
+      }
       // 日報の日付＝朝の日付なので、主に出すのは前の日の日中の分（日付を必ず添える）
       mine.main.forEach(n => {
         const item = box.appendChild(hoEl('div', 'handover-item handover-today'));

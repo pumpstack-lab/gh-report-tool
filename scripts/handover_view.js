@@ -65,6 +65,10 @@
     return `${+m[2]}/${+m[3]}（${'日月火水木金土'.charAt(d.getUTCDay())}）`;
   }
 
+  const SHEET_NURSE = { med: '投薬', ointment: '軟膏', eye: '点眼', bowel: '排便' };
+  const NURSE_LABELS = Object.keys(SHEET_NURSE).map(f => SHEET_NURSE[f]);
+  const SHEET_BASE = { note: '特記事項', period: '生理期間', meal: '食事' };
+
   /**
    * 関数の返り値を画面用に組み直す。
    * 日報の日付＝朝の日付（その日報が指すのは、前の日の夕方〜その日の朝）。
@@ -109,7 +113,21 @@
     }));
 
     const byResident = {};
-    const slot = id => (byResident[String(id)] = byResident[String(id)] || { fixed: [], main: [], prev: [] });
+    const slot = id => (byResident[String(id)] = byResident[String(id)] || { fixed: [], main: [], prev: [], sheet: { nurse: [], dated: [], base: [] } });
+    // 固定申し送り・看護からの申し送り（A3 の申し送り書と同じ中身）
+    (Array.isArray(src.sheet) ? src.sheet : []).forEach(x => {
+      if (!hasText(x.body)) return;
+      const until = x.until_date ? `${shortDay(String(x.until_date).slice(0, 10))}まで` : '';
+      const sh = slot(x.resident_id).sheet;
+      if (x.kind === 'dated' && SHEET_NURSE[x.field]) sh.nurse.push({ label: SHEET_NURSE[x.field], body: String(x.body), until });
+      else if (x.kind === 'dated' && x.field === 'note') sh.dated.push({ label: '', body: String(x.body), until });
+      else if (x.kind === 'base' && SHEET_BASE[x.field]) sh.base.push({ label: SHEET_BASE[x.field], body: String(x.body), until: '', order: Object.keys(SHEET_BASE).indexOf(x.field) });
+    });
+    Object.keys(byResident).forEach(id => {
+      const sh = byResident[id].sheet;
+      sh.nurse.sort((a, b) => NURSE_LABELS.indexOf(a.label) - NURSE_LABELS.indexOf(b.label));
+      sh.base.sort((a, b) => a.order - b.order);
+    });
     fixed.forEach(x => {
       if (!hasText(x.body)) return;
       slot(x.resident_id).fixed.push({ id: x.id, body: String(x.body), meta: fixedMeta(x, dateISO), lastDay: x.until_date === dateISO });
@@ -126,8 +144,16 @@
       mainDate, mainLabel: dayLabel(mainDate), status, quiet, extra, notices, byResident,
       markIds: ids.filter(id => byResident[id].main.length > 0),
       fixedIds: ids.filter(id => byResident[id].fixed.length > 0),
+      sheetIds: ids.filter(id => byResident[id].sheet.nurse.length > 0 || byResident[id].sheet.dated.length > 0),
       any: status.length > 0 || ids.length > 0,
     };
+  }
+
+  /** 文の中の ** で囲んだ所を強調として分ける。[{ text, strong }]。閉じ忘れは普通の字として出す。 */
+  function emphasis(text) {
+    const parts = String(text == null ? '' : text).split('**');
+    if (parts.length % 2 === 0) { const last = parts.pop(); parts[parts.length - 1] += '**' + last; }
+    return parts.map((t, i) => ({ text: t, strong: i % 2 === 1 })).filter(p => p.text !== '');
   }
 
   /** 取り直すか（画面が前面に戻った時）。前回の取得から 5 分以上たっていれば true。 */
@@ -135,5 +161,5 @@
     return !lastFetchedMs || nowMs - lastFetchedMs >= REFRESH_MS;
   }
 
-  return { FACILITY_NAMES, CAUTION, sourceName, shortDay, shiftDay, dayLabel, timeLabel, fixedMeta, build, shouldRefresh };
+  return { FACILITY_NAMES, CAUTION, sourceName, shortDay, shiftDay, dayLabel, timeLabel, fixedMeta, build, shouldRefresh, emphasis };
 });

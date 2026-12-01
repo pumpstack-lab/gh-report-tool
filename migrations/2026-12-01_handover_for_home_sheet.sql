@@ -1,0 +1,86 @@
+-- 業務日報の各入居者の欄の上に、固定申し送り・看護からの申し送り（A3 の申し送り書と同じ中身）も出す。
+-- 関数 handover_for_home の返り値に 'sheet' を足すだけ（今までの facilities／notes／fixed は 1 字も変えていない）。
+-- 表 home_sheet_cells／home_sheet_items が先に要る（管理画面側の migrations/2026-11-30_home_sheet.sql）。
+-- 非破壊・何度流しても同じ。⚠️ 本番に流すのは Getter 本体が、オーナーの GO の後。
+begin;
+
+create or replace function handover_for_home(p_gh integer, p_date date) returns json
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  out json;
+begin
+  -- 匿名ログインには何も返さない（匿名も authenticated 役になるため）
+  if coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false) then
+    return json_build_object('facilities', json_build_array(), 'notes', json_build_array(), 'fixed', json_build_array(), 'sheet', json_build_array());
+  end if;
+  with people as (
+    select r.id from residents r where r.active and r.gh_num = p_gh
+  ), facs as (
+    select distinct m.facility from facility_members m join people p on p.id = m.resident_id where m.active
+  ), near_days as (            -- 前の日と当日に送った分
+    select d.* from handover_days d join facs f on f.facility = d.facility
+    where d.target_date in (p_date - 1, p_date)
+  ), last_day as (             -- 前の日に送っていない事業所の、その前の直近 1 回分
+    select d.facility, max(d.target_date) as target_date
+    from handover_days d join facs f on f.facility = d.facility
+    where d.target_date < p_date - 1 and d.target_date >= p_date - 8
+      and not exists (select 1 from handover_days x where x.facility = d.facility and x.target_date = p_date - 1)
+    group by d.facility
+  ), all_notes as (
+    select n.* from handover_notes n join people p on p.id = n.resident_id
+    where n.target_date in (p_date - 1, p_date)
+    union all
+    select n.* from handover_notes n join people p on p.id = n.resident_id
+    join last_day l on l.facility = n.facility and l.target_date = n.target_date
+  )
+  select json_build_object(
+    'facilities', coalesce((
+      -- running＝この 8 日（当日を含む）に 1 回でも送った事業所。まだ始めていない事業所の「まだ」を出さないため
+      select json_agg(json_build_object(
+        'key', f.facility,
+        'running', exists (select 1 from handover_days r where r.facility = f.facility
+                           and r.target_date <= p_date and r.target_date >= p_date - 8),
+        'days', coalesce((select json_agg(json_build_object('date', d.target_date, 'submitted_at', d.submitted_at,
+                                   'updated_at', d.updated_at, 'reporter', d.reporter, 'notice', d.notice) order by d.target_date)
+                          from near_days d where d.facility = f.facility), '[]'::json)) order by f.facility)
+      from facs f), '[]'::json),
+    'notes', coalesce((
+      select json_agg(json_build_object('resident_id', n.resident_id, 'facility', n.facility, 'target_date', n.target_date,
+                                        'body', n.body, 'updated_at', n.updated_at) order by n.target_date desc, n.facility)
+      from all_notes n), '[]'::json),
+    'fixed', coalesce((
+      select json_agg(json_build_object('id', x.id, 'resident_id', x.resident_id, 'body', x.body, 'source', x.source,
+                                        'start_date', x.start_date, 'until_date', x.until_date, 'created_by', x.created_by)
+                      order by x.resident_id, x.start_date, x.id)
+      from handover_fixed x join people p on p.id = x.resident_id
+      where x.start_date <= p_date
+        and (x.until_date is null or x.until_date >= p_date)
+        and (x.ended_at is null or (x.ended_at at time zone 'Asia/Tokyo')::date > p_date)), '[]'::json),
+    -- 固定申し送り・看護からの申し送り（A3 の申し送り書と同じ中身）。
+    -- base＝ずっと出す文（その人・その欄の一番新しい版）／dated＝期間つき（指示 1 件ごとの一番新しい版で、消していない物）。
+    -- 日報の日付は朝の日付なので、前の日まで有効だった分も出す（until_date >= p_date - 1）。
+    'sheet', coalesce((
+      select json_agg(json_build_object('resident_id', s.resident_id, 'field', s.field, 'kind', s.kind, 'body', s.body,
+                                        'until_date', s.until_date) order by s.resident_id, s.ord, s.first_id)
+      from (
+        select c.resident_id, c.field, 'base'::text as kind, c.body, null::date as until_date, c.id as first_id, 0 as ord
+        from home_sheet_cells c join people p on p.id = c.resident_id
+        where c.id = (select max(c2.id) from home_sheet_cells c2
+                      where c2.resident_id = c.resident_id and c2.field = c.field and c2.day <= p_date)
+          and c.body <> ''
+        union all
+        select i.resident_id, i.field, 'dated'::text, i.body, i.until_date,
+               (select min(i3.id) from home_sheet_items i3 where i3.item_key = i.item_key), 1
+        from home_sheet_items i join people p on p.id = i.resident_id
+        where i.id = (select max(i2.id) from home_sheet_items i2 where i2.item_key = i.item_key and i2.day <= p_date)
+          and not i.deleted and i.body <> ''
+          and i.start_date <= p_date and (i.until_date is null or i.until_date >= p_date - 1)
+      ) s), '[]'::json)
+  ) into out;
+  return out;
+end $$;
+revoke all on function handover_for_home(integer, date) from public;
+revoke all on function handover_for_home(integer, date) from anon;
+grant execute on function handover_for_home(integer, date) to authenticated;
+
+commit;

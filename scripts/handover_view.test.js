@@ -116,3 +116,38 @@ test('shouldRefresh: 5 分以上たっていれば取り直す', () => {
   assert.equal(H.shouldRefresh(1000, 1000 + 4 * 60 * 1000), false);
   assert.equal(H.shouldRefresh(1000, 1000 + 5 * 60 * 1000), true);
 });
+
+test('build: 固定申し送り・看護からの申し送り（A3 の申し送り書と同じ中身）を人ごとに分ける', () => {
+  const v = H.build({ facilities: [], notes: [], fixed: [], sheet: [
+    { resident_id: 5, field: 'bowel', kind: 'dated', body: '便秘に注意', until_date: null },
+    { resident_id: 5, field: 'med', kind: 'dated', body: '頓服は **1 日 1 回まで**', until_date: '2026-12-05' },
+    { resident_id: 5, field: 'ointment', kind: 'dated', body: '   ', until_date: null },
+    { resident_id: 5, field: 'note', kind: 'dated', body: '入浴は最後', until_date: '2026-12-08' },
+    { resident_id: 5, field: 'meal', kind: 'base', body: '一口大', until_date: null },
+    { resident_id: 5, field: 'note', kind: 'base', body: 'ずっとの文', until_date: null },
+    { resident_id: 6, field: 'period', kind: 'base', body: '痛み止め', until_date: null },
+    { resident_id: 6, field: 'xyz', kind: 'base', body: '知らない欄', until_date: null },
+  ] }, D);
+  const five = v.byResident['5'].sheet;
+  assert.deepEqual(five.nurse, [{ label: '投薬', body: '頓服は **1 日 1 回まで**', until: '12/5まで' }, { label: '排便', body: '便秘に注意', until: '' }]);
+  assert.deepEqual(five.dated, [{ label: '', body: '入浴は最後', until: '12/8まで' }]);
+  assert.deepEqual(five.base.map(x => [x.label, x.body]), [['特記事項', 'ずっとの文'], ['食事', '一口大']]);
+  assert.deepEqual(v.byResident['6'].sheet.base.map(x => x.label), ['生理期間']);
+  assert.deepEqual(v.sheetIds, ['5']);                 // 看護の指示か期間つきがある人だけ
+  assert.equal(v.any, true);
+  assert.deepEqual(v.markIds, []);                     // タブの印は、事業所からの当日の申し送りだけ（今までどおり）
+});
+
+test('build: sheet が無い返り値（古い関数）でも今までどおり', () => {
+  const v = H.build(data, D);
+  assert.deepEqual(v.byResident['1'].sheet, { nurse: [], dated: [], base: [] });
+  assert.deepEqual(v.sheetIds, []);
+});
+
+test('emphasis: ** で囲んだ所だけ強調・閉じ忘れは普通の字', () => {
+  assert.deepEqual(H.emphasis('頓服は **1 日 1 回まで** です'), [{ text: '頓服は ', strong: false }, { text: '1 日 1 回まで', strong: true }, { text: ' です', strong: false }]);
+  assert.deepEqual(H.emphasis('閉じ忘れ **のまま'), [{ text: '閉じ忘れ **のまま', strong: false }]);
+  assert.deepEqual(H.emphasis('**全部**'), [{ text: '全部', strong: true }]);
+  assert.deepEqual(H.emphasis(''), []);
+  assert.deepEqual(H.emphasis(null), []);
+});

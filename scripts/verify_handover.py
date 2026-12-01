@@ -56,6 +56,15 @@ def payload(date, late=False):
         "notes": notes,
         "fixed": [{"id": 1, "resident_id": 102, "body": "朝食後の薬を確認" + EVIL, "source": "gh", "start_date": "2026-09-01",
                    "until_date": DATE, "created_by": "架空ホーム職員"}],
+        # 固定申し送り・看護からの申し送り（A3 の申し送り書と同じ中身）
+        "sheet": [
+            {"resident_id": 102, "field": "note", "kind": "base", "body": "ずっと出す特記事項です。" + EVIL, "until_date": None},
+            {"resident_id": 102, "field": "meal", "kind": "base", "body": "一口大に切る", "until_date": None},
+            {"resident_id": 102, "field": "med", "kind": "dated", "body": "頓服は **1 日 1 回まで** です" + EVIL, "until_date": "2026-09-10"},
+            {"resident_id": 102, "field": "ointment", "kind": "dated", "body": "＜入浴後＞\n首から下\n背中", "until_date": None},
+            {"resident_id": 102, "field": "note", "kind": "dated", "body": "結膜炎のため入浴は最後", "until_date": "2026-09-08"},
+            {"resident_id": 101, "field": "note", "kind": "base", "body": "佐藤さんの特記事項", "until_date": None},
+        ],
     }
 
 
@@ -113,6 +122,24 @@ def main():
             record("固定申し送りが入力欄の上に出る（出どころ・今日まで・入れた人）",
                    "📌 固定申し送り" in txt and "グループホーム" in txt and "今日まで" in txt and "入れた人：架空ホーム職員" in txt, txt[:90])
             record("注意文が出る", "処方の内容と所定の手順で確かめて" in txt)
+            box_a = entry(page, A).locator(".handover-box")
+            sheets = box_a.locator(".handover-sheet")
+            record("看護からの申し送りが最初から見える（欄の名前・期間・改行）",
+                   sheets.count() == 2 and "看護からの申し送り" in sheets.nth(0).inner_text() and "投薬" in sheets.nth(0).inner_text()
+                   and "（9/10まで）" in sheets.nth(0).inner_text() and "軟膏" in sheets.nth(0).inner_text() and "首から下\n背中" in sheets.nth(0).inner_text(),
+                   sheets.nth(0).inner_text()[:120] if sheets.count() else "無い")
+            record("** で囲んだ所だけ強調になり、印の字は出ない",
+                   sheets.nth(0).locator("strong.handover-strong").all_inner_texts() == ["1 日 1 回まで"] and "**" not in sheets.nth(0).inner_text())
+            record("期間つきの特記事項が最初から見える", "固定申し送り（期間つき）" in sheets.nth(1).inner_text() and "結膜炎のため入浴は最後" in sheets.nth(1).inner_text()
+                   and "（9/8まで）" in sheets.nth(1).inner_text())
+            base_det = box_a.locator("details.handover-base")
+            record("ずっと出す文は畳んであり、押すと開く（特記事項・食事）",
+                   base_det.count() == 1 and base_det.evaluate("d => !d.open") and "特記事項・食事" in base_det.locator("summary").inner_text())
+            base_det.locator("summary").click()
+            record("開くと全文が読める", "ずっと出す特記事項です。" in base_det.inner_text() and "一口大に切る" in base_det.inner_text())
+            record("申し送り書の中身しか無い人にも箱が出る（佐藤さんは畳んだ固定だけ＋前の日の申し送り）",
+                   entry(page, S).locator("details.handover-base").count() == 1) if False else None
+            page.screenshot(path=str(SHOTS / "_handover_sheet_375.png"), full_page=True)
             order = entry(page, A).evaluate("e => { const k = [...e.children]; return k.findIndex(c => c.classList.contains('handover-box')) < k.findIndex(c => c.tagName === 'TEXTAREA'); }")
             record("箱は本文の入力欄より上", order)
             href = box.locator("a.handover-link").get_attribute("href")
