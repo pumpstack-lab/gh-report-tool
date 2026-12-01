@@ -129,12 +129,13 @@ test('build: 固定申し送り・看護からの申し送り（A3 の申し送�
     { resident_id: 6, field: 'xyz', kind: 'base', body: '知らない欄', until_date: null },
   ] }, D);
   const five = v.byResident['5'].sheet;
-  assert.deepEqual(five.nurse, [{ label: '投薬', body: '頓服は **1 日 1 回まで**', until: '12/5まで' }, { label: '排便', body: '便秘に注意', until: '' }]);
-  assert.deepEqual(five.dated, [{ label: '', body: '入浴は最後', until: '12/8まで' }]);
+  assert.deepEqual(five.nurse, [{ label: '投薬', body: '頓服は **1 日 1 回まで**', until: '12/5まで', ended: false }, { label: '排便', body: '便秘に注意', until: '', ended: false }]);
+  assert.deepEqual(five.dated, [{ label: '', body: '入浴は最後', until: '12/8まで', ended: false }]);
   assert.deepEqual(five.base.map(x => [x.label, x.body]), [['特記事項', 'ずっとの文'], ['食事', '一口大']]);
   assert.deepEqual(v.byResident['6'].sheet.base.map(x => x.label), ['生理期間']);
   assert.deepEqual(v.sheetIds, ['5']);                 // 看護の指示か期間つきがある人だけ
   assert.equal(v.any, true);
+  assert.equal(v.band, false);                         // 申し送り書の中身しか無い日は、上の帯を出さない
   assert.deepEqual(v.markIds, []);                     // タブの印は、事業所からの当日の申し送りだけ（今までどおり）
 });
 
@@ -150,4 +151,20 @@ test('emphasis: ** で囲んだ所だけ強調・閉じ忘れは普通の字', (
   assert.deepEqual(H.emphasis('**全部**'), [{ text: '全部', strong: true }]);
   assert.deepEqual(H.emphasis(''), []);
   assert.deepEqual(H.emphasis(null), []);
+});
+
+test('build: 前の日で終わった指示は「で終了」・日報の日付から始まる指示は「から」', () => {
+  const v = H.build({ facilities: [], notes: [], fixed: [], sheet: [
+    { resident_id: 5, field: 'med', kind: 'dated', body: 'きのうまで', start_date: '2026-11-20', until_date: Y },
+    { resident_id: 5, field: 'eye', kind: 'dated', body: 'きょうから', start_date: D, until_date: '2026-12-03' },
+    { resident_id: 5, field: 'bowel', kind: 'dated', body: 'きょうまで', start_date: '2026-11-20', until_date: D },
+  ] }, D);
+  assert.deepEqual(v.byResident['5'].sheet.nurse.map(x => [x.body, x.until, x.ended]),
+    [['きのうまで', '11/27で終了', true], ['きょうから', '11/28から・12/3まで', false], ['きょうまで', '11/28まで', false]]);
+});
+
+test('build: 上の帯は、事業所の分か期間つき固定がある時に出す', () => {
+  assert.equal(H.build(data, D).band, true);
+  assert.equal(H.build({ facilities: [], notes: [], fixed: [{ id: 1, resident_id: 2, body: '薬', source: 'gh', start_date: Y, until_date: null, created_by: '' }], sheet: [] }, D).band, true);
+  assert.equal(H.build({ facilities: [], notes: [], fixed: [], sheet: [] }, D).band, false);
 });

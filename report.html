@@ -175,6 +175,8 @@
     .handover-base .handover-label { color: #5a4a2a; background: #f1e7d0; }
     .handover-strong { font-weight: bold; text-decoration: underline; }
     .handover-until { font-size: 13px; color: #666; margin-left: 4px; white-space: nowrap; }
+    .handover-ended { color: #b42318; font-weight: bold; }
+    .handover-sheet-line.is-ended .handover-text { color: #666; }
     .handover-lastday { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 6px; background: #c0392b; color: #fff; font-size: 12px; font-weight: bold; }
     .handover-prev summary { cursor: pointer; font-size: 13px; color: #666; min-height: 44px; display: flex; align-items: center; }
     .handover-base summary { cursor: pointer; font-size: 14px; font-weight: bold; color: #5a4a2a; min-height: 44px; display: flex; align-items: center; }
@@ -1171,7 +1173,8 @@
         HandoverView.emphasis(x.body).forEach(part => {
           text.appendChild(hoEl(part.strong ? 'strong' : 'span', part.strong ? 'handover-strong' : null, part.text));
         });
-        if (x.until) text.appendChild(hoEl('span', 'handover-until', `（${x.until}）`));
+        if (x.until) text.appendChild(hoEl('span', x.ended ? 'handover-until handover-ended' : 'handover-until', `（${x.until}）`));
+        if (x.ended) line.classList.add('is-ended');
       };
       if (sheet.nurse.length) {
         const item = box.appendChild(hoEl('div', 'handover-item handover-sheet'));
@@ -1259,7 +1262,7 @@
         band.hidden = false;
         return;
       }
-      if (!handoverView || !handoverView.any) { band.hidden = true; return; }
+      if (!handoverView || !(handoverView.band || errorText)) { band.hidden = true; return; }
       band.appendChild(hoEl('div', 'section-label', `【事業所からの申し送り】${handoverView.mainLabel} の日中の分`));
       const st = band.appendChild(hoEl('div', 'handover-status'));
       if (handoverView.quiet) {
@@ -1324,7 +1327,7 @@
       if (res.error) {
         // 関数がまだ無い環境（表を足す前）では、何も出さない。それ以外の失敗は帯で知らせる
         const missing = res.error.code === 'PGRST202' || res.error.code === '42883';
-        if (!handoverView) renderHandover(missing ? null : '申し送りを読み込めませんでした。');
+        if (!handoverView) renderHandover(missing ? null : '申し送りを読み込めませんでした。紙の申し送り書を見てください。');
         return;
       }
       handoverFetchedAt = Date.now();

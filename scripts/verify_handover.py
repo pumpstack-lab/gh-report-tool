@@ -64,6 +64,8 @@ def payload(date, late=False):
             {"resident_id": 102, "field": "ointment", "kind": "dated", "body": "＜入浴後＞\n首から下\n背中", "until_date": None},
             {"resident_id": 102, "field": "note", "kind": "dated", "body": "結膜炎のため入浴は最後", "until_date": "2026-09-08"},
             {"resident_id": 101, "field": "note", "kind": "base", "body": "佐藤さんの特記事項", "until_date": None},
+            {"resident_id": 102, "field": "eye", "kind": "dated", "body": "きのうで終わった点眼", "start_date": "2026-08-20", "until_date": PREV},
+            {"resident_id": 102, "field": "bowel", "kind": "dated", "body": "きょうから始まる指示", "start_date": DATE, "until_date": None},
         ],
     }
 
@@ -132,6 +134,9 @@ def main():
                    sheets.nth(0).locator("strong.handover-strong").all_inner_texts() == ["1 日 1 回まで"] and "**" not in sheets.nth(0).inner_text())
             record("期間つきの特記事項が最初から見える", "固定申し送り（期間つき）" in sheets.nth(1).inner_text() and "結膜炎のため入浴は最後" in sheets.nth(1).inner_text()
                    and "（9/8まで）" in sheets.nth(1).inner_text())
+            record("前の日で終わった指示は「で終了」と赤字で出る・きょうから始まる指示は「から」と出る",
+                   "（9/3で終了）" in sheets.nth(0).inner_text() and sheets.nth(0).locator(".handover-ended").count() == 1
+                   and "（9/4から）" in sheets.nth(0).inner_text(), sheets.nth(0).inner_text()[-80:])
             base_det = box_a.locator("details.handover-base")
             record("ずっと出す文は畳んであり、押すと開く（特記事項・食事）",
                    base_det.count() == 1 and base_det.evaluate("d => !d.open") and "特記事項・食事" in base_det.locator("summary").inner_text())

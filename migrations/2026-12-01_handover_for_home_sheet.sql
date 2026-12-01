@@ -66,16 +66,16 @@ begin
   -- ここが失敗しても、上の 事業所からの申し送り・期間つき固定 は今までどおり返す（sheet は空のまま）。
   begin
     select coalesce(json_agg(json_build_object('resident_id', s.resident_id, 'field', s.field, 'kind', s.kind, 'body', s.body,
-                                               'until_date', s.until_date) order by s.resident_id, s.ord, s.first_id), '[]'::json)
+                                               'start_date', s.start_date, 'until_date', s.until_date) order by s.resident_id, s.ord, s.first_id), '[]'::json)
     into sheet
     from (
-      select c.resident_id, c.field, 'base'::text as kind, c.body, null::date as until_date, c.id as first_id, 0 as ord
+      select c.resident_id, c.field, 'base'::text as kind, c.body, null::date as start_date, null::date as until_date, c.id as first_id, 0 as ord
       from home_sheet_cells c join residents r on r.id = c.resident_id and r.active and r.gh_num = p_gh
       where c.id = (select max(c2.id) from home_sheet_cells c2
                     where c2.resident_id = c.resident_id and c2.field = c.field and c2.day <= p_date)
         and c.body <> ''
       union all
-      select i.resident_id, i.field, 'dated'::text, i.body, i.until_date,
+      select i.resident_id, i.field, 'dated'::text, i.body, i.start_date, i.until_date,
              (select min(i3.id) from home_sheet_items i3 where i3.item_key = i.item_key), 1
       from home_sheet_items i join residents r on r.id = i.resident_id and r.active and r.gh_num = p_gh
       where i.id = (select max(i2.id) from home_sheet_items i2 where i2.item_key = i.item_key and i2.day <= p_date)

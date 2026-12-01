@@ -117,10 +117,14 @@
     // 固定申し送り・看護からの申し送り（A3 の申し送り書と同じ中身）
     (Array.isArray(src.sheet) ? src.sheet : []).forEach(x => {
       if (!hasText(x.body)) return;
-      const until = x.until_date ? `${shortDay(String(x.until_date).slice(0, 10))}まで` : '';
+      // 日報の日付は朝の日付。前の日で終わった指示も出すので、終わっていることを文字で出す（有効な指示と見分ける）。
+      // 日報の日付から始まる指示は、前の日の夕方に開いた時に「まだ始まっていない」と分かるよう、いつからかを出す。
+      const u = x.until_date ? String(x.until_date).slice(0, 10) : '', st = x.start_date ? String(x.start_date).slice(0, 10) : '';
+      const ended = !!u && u < dateISO;
+      const until = [st && st === dateISO ? `${shortDay(st)}から` : '', u ? (ended ? `${shortDay(u)}で終了` : `${shortDay(u)}まで`) : ''].filter(Boolean).join('・');
       const sh = slot(x.resident_id).sheet;
-      if (x.kind === 'dated' && SHEET_NURSE[x.field]) sh.nurse.push({ label: SHEET_NURSE[x.field], body: String(x.body), until });
-      else if (x.kind === 'dated' && x.field === 'note') sh.dated.push({ label: '', body: String(x.body), until });
+      if (x.kind === 'dated' && SHEET_NURSE[x.field]) sh.nurse.push({ label: SHEET_NURSE[x.field], body: String(x.body), until, ended });
+      else if (x.kind === 'dated' && x.field === 'note') sh.dated.push({ label: '', body: String(x.body), until, ended });
       else if (x.kind === 'base' && SHEET_BASE[x.field]) sh.base.push({ label: SHEET_BASE[x.field], body: String(x.body), until: '', order: Object.keys(SHEET_BASE).indexOf(x.field) });
     });
     Object.keys(byResident).forEach(id => {
@@ -146,6 +150,9 @@
       fixedIds: ids.filter(id => byResident[id].fixed.length > 0),
       sheetIds: ids.filter(id => byResident[id].sheet.nurse.length > 0 || byResident[id].sheet.dated.length > 0),
       any: status.length > 0 || ids.length > 0,
+      // 上の帯を出すか：事業所の届いた／まだ・全体連絡・申し送りや期間つき固定のある人、のどれかがある時だけ
+      // （申し送り書の中身しか無い日に、見出しだけの帯を毎日出さない）
+      band: status.length > 0 || notices.length > 0 || ids.some(id => byResident[id].main.length > 0 || byResident[id].fixed.length > 0),
     };
   }
 
