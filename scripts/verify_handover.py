@@ -119,8 +119,9 @@ def main():
             record("帯は日報の前の日（9/3 木）の日中の分だと分かる", "9/3（木） の日中の分" in band, band[:60])
             record("帯に 届いた／まだ が出る・始めていない事業所は出ない", "こも庵 16:12 届いた" in band and "レスポアール まだ" in band and "HANA" not in band, band[:80])
             record("帯に全体連絡と報告者", "こも庵 の全体連絡（9/3（木））" in band and "明日は 15 分早く" in band and "報告者：架空職員" in band)
-            jumps = page.locator("#handover-band .handover-jump").all_inner_texts()
-            record("帯に申し送りのある人の名前（申し送り・固定）", jumps == [S, A], str(jumps))
+            jumps = page.locator("#handover-band .handover-people .handover-jump").evaluate_all(
+                "bs => bs.map(b => [b.firstChild.textContent, [...b.querySelectorAll('.handover-jump-mark')].map(m => m.textContent).join(''), b.classList.contains('is-none')])")
+            record("帯に入居者が全員並ぶ（50 音順・申し送りのある人に 申、固定のある人に 固）", jumps == [[A, "固", False], [S, "申", False]], str(jumps))
             marks = page.evaluate("() => [...document.querySelectorAll('.resident-tab-btn')].filter(b => b.querySelector('.resident-tab-ho')).map(b => b.dataset.tabKey)")
             record("タブの印は前の日の申し送りがある人だけ", marks == [S], str(marks))
 

@@ -186,6 +186,9 @@
     .handover-chip { padding: 4px 10px; border-radius: 999px; font-size: 13px; border: 1px solid #cfd8dc; color: #666; background: #f4f6f7; }
     .handover-chip.is-sent { border-color: #9ccc9f; color: #1b5e20; background: #edf7ee; font-weight: bold; }
     .handover-people { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; font-size: 13px; color: #666; }
+    .handover-jump.is-none { border-color: #d5d5d5; background: #fff; color: #555; }
+    .handover-jump-mark { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 4px; font-size: 12px; font-weight: bold; color: #fff; background: #c8611f; }
+    .handover-jump-mark.is-fixed { background: #8a6d1a; }
     .handover-jump { min-height: 44px; padding: 6px 12px; font-size: 15px; font-family: inherit; border: 1.5px solid #f0c9a8; border-radius: 10px; background: #fffaf5; color: #9a4a0c; cursor: pointer; }
     .handover-error { font-size: 13px; color: #c0392b; }
     .resident-tab-ho { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 6px; background: #c2570c; color: #fff; font-size: 12px; font-weight: bold; vertical-align: 1px; }
@@ -1097,6 +1100,7 @@
       refreshAllResidentTabFilledMarks();
       refreshConflictTabMarks();
       refreshHandoverTabMarks();
+      if (handoverView) renderHandoverBand();   // 帯の名前の並びを、作り直したタブ（よみがなが届いた後の 50 音順）にそろえる
       // 保っていた人がまだ居ればその人のまま、居なければ先頭（要件3）
       const keepKey = items.some(i => i.key === activeResidentTabKey) ? activeResidentTabKey : (items[0] && items[0].key);
       document.getElementById('residents-container').classList.add('tabs-mode');
@@ -1284,19 +1288,28 @@
         if (n.reporter) head.appendChild(hoEl('span', 'handover-sub', `報告者：${n.reporter}`));
         item.appendChild(hoEl('div', 'handover-text', n.body));
       });
-      const people = (label, ids) => {
-        const entries = ids.map(handoverEntryById).filter(Boolean);
-        if (!entries.length) return;
+      // 入居者は全員、名前を並べる（押すとその人の欄へ）。申し送りの無い人も出す＝「この人は無い」と分かるように。
+      // 印：申＝事業所からの申し送りあり／固＝期間つきの固定申し送りあり
+      const entries = [...document.querySelectorAll('#residents-container .resident-entry[data-resident-id]')];
+      // 並びは、下の名前のタブと同じ（50 音順）にそろえる
+      const tabOrder = [...document.querySelectorAll('.resident-tab-btn[data-tab-key]')].map(t => t.dataset.tabKey);
+      const pos = e => { const i = tabOrder.indexOf(e.dataset.name); return i < 0 ? 9999 : i; };
+      entries.sort((x, y) => pos(x) - pos(y));
+      if (entries.length) {
+        const marked = new Set(handoverView.markIds), fixedSet = new Set(handoverView.fixedIds);
         const row = band.appendChild(hoEl('div', 'handover-people'));
-        row.appendChild(hoEl('span', null, label));
+        row.appendChild(hoEl('span', null, '入居者（押すとその人の欄へ）：'));
         entries.forEach(entry => {
-          const b = row.appendChild(hoEl('button', 'handover-jump', entry.dataset.name));
+          const id = String(entry.dataset.residentId);
+          const has = marked.has(id), fix = fixedSet.has(id);
+          const b = row.appendChild(hoEl('button', 'handover-jump' + (has || fix ? '' : ' is-none'), entry.dataset.name));
           b.type = 'button';
+          if (has) { const m = b.appendChild(hoEl('span', 'handover-jump-mark', '申')); m.setAttribute('aria-label', '事業所からの申し送りあり'); }
+          if (fix) { const m = b.appendChild(hoEl('span', 'handover-jump-mark is-fixed', '固')); m.setAttribute('aria-label', '固定申し送りあり'); }
+          if (!has && !fix) b.setAttribute('aria-label', `${entry.dataset.name}（事業所からの申し送りなし）`);
           b.addEventListener('click', () => openResidentTabAndFocus(entry.dataset.name, entry.querySelector('.handover-box-slot') || entry));
         });
-      };
-      people('申し送りがある人：', handoverView.markIds);
-      people('固定申し送りがある人：', handoverView.fixedIds);
+      }
       band.hidden = false;
     }
 
