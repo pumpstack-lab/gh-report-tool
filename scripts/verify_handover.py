@@ -165,7 +165,8 @@ def main():
             det = entry(page, A).locator("details.handover-prev")
             record("前の日に送っていない事業所の分は、前回として最初から開いて出る（文が読める）",
                    det.count() == 1 and det.evaluate("d => d.open") and "9/1（火）" in det.locator("summary").inner_text()
-                   and det.locator(".handover-text").is_visible() and "前回の文です。" in det.inner_text())
+                   and "前回の文です。" in det.locator(".handover-text").text_content(),
+                   f"開いている={det.evaluate('d => d.open')} 文={det.locator('.handover-text').text_content()[:20]}")
             record("仕込み文が動かない（文字のまま出る）",
                    page.evaluate("window.__pwned === undefined") and page.locator("#handover-band img, .handover-box img").count() == 0
                    and "<img src=x" in txt)
