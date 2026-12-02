@@ -168,3 +168,16 @@ test('build: 上の帯は、事業所の分か期間つき固定がある時に�
   assert.equal(H.build({ facilities: [], notes: [], fixed: [{ id: 1, resident_id: 2, body: '薬', source: 'gh', start_date: Y, until_date: null, created_by: '' }], sheet: [] }, D).band, true);
   assert.equal(H.build({ facilities: [], notes: [], fixed: [], sheet: [] }, D).band, false);
 });
+
+test('build: 短期入所の方への申し送りは、前の日と当日の分を名前つきで返す', () => {
+  const v = H.build({ facilities: [], notes: [], fixed: [], sheet: [], guests: [
+    { facility: 'komorebi', target_date: Y, name: '架空', body: '本日より短期入所利用' },
+    { facility: 'komoan', target_date: D, name: '見本', body: '当日の分' },
+    { facility: 'komorebi', target_date: '2026-11-20', name: '古い', body: '前の週' },
+    { facility: 'komorebi', target_date: Y, name: '空', body: '  ' },
+  ] }, D);
+  assert.deepEqual(v.guests.map(g => [g.name, g.facility, g.day, g.body]), [['架空', 'こもれび', '11/27（金）', '本日より短期入所利用'], ['見本', 'こも庵', '11/28（土）', '当日の分']]);
+  assert.equal(v.any, true);
+  assert.equal(v.band, false);
+  assert.deepEqual(H.build(data, D).guests, []);
+});

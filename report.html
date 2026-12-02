@@ -22,7 +22,7 @@
   <script src="scripts/patrol_copy.js?v=1"></script>
   <script src="scripts/item_notice.js?v=1"></script>
   <script src="scripts/resident_tabs.js?v=1"></script>
-  <script src="scripts/handover_view.js?v=2"></script>
+  <script src="scripts/handover_view.js?v=3"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -1300,9 +1300,30 @@
       band.hidden = false;
     }
 
+    // 短期入所の方への申し送り（事業所から）。マハロの短期入所①②の欄の上に、同じ内容を出す
+    // （どちらの枠にどなたが入るかは日報が知らないので、両方の枠に全員分を名前つきで出す）。
+    function renderHandoverGuests() {
+      document.querySelectorAll('.handover-guest').forEach(b => b.remove());
+      const guests = handoverView ? handoverView.guests || [] : [];
+      if (!guests.length) return;
+      document.querySelectorAll('.short-stay-entry').forEach(entry => {
+        const box = hoEl('div', 'handover-box handover-guest');
+        box.appendChild(hoEl('div', 'handover-caution', HandoverView.CAUTION));
+        guests.forEach(g => {
+          const item = box.appendChild(hoEl('div', 'handover-item handover-today'));
+          const head = item.appendChild(hoEl('div', 'handover-head', `${g.name} さん・${g.day} の申し送り`));
+          head.appendChild(hoEl('span', 'handover-sub', g.facility));
+          item.appendChild(hoEl('div', 'handover-text', g.body));
+        });
+        const row = entry.querySelector('.short-stay-name-row');
+        if (row) row.after(box); else entry.prepend(box);
+      });
+    }
+
     function renderHandover(errorText) {
       renderHandoverBand(errorText);
       renderHandoverBoxes();
+      renderHandoverGuests();
       refreshHandoverTabMarks();
     }
 
@@ -1313,6 +1334,7 @@
       const band = document.getElementById('handover-band');
       band.hidden = true; band.textContent = '';   // 隠すだけでなく中身も消す
       document.querySelectorAll('#residents-container .handover-box-slot').forEach(b => b.remove());
+      document.querySelectorAll('.handover-guest').forEach(b => b.remove());
       refreshHandoverTabMarks();
     }
 

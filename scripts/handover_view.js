@@ -143,13 +143,19 @@
       if (day === mainDate || day === dateISO) slot(n.resident_id).main.push(item);
       else if (day && day < mainDate) slot(n.resident_id).prev.push(item);
     });
+    // 短期入所の方（日報の名簿にいない人）への申し送り。マハロの短期入所の欄に出す（前の日と当日の分）
+    const guests = (Array.isArray(src.guests) ? src.guests : []).filter(g => hasText(g.body) && hasText(g.name)).map(g => {
+      const day = String(g.target_date || '').slice(0, 10);
+      return { name: String(g.name), facility: sourceName(g.facility), day: dayLabel(day), body: String(g.body), iso: day };
+    }).filter(g => g.iso === mainDate || g.iso === dateISO)
+      .sort((a, b) => a.iso.localeCompare(b.iso) || a.name.localeCompare(b.name, 'ja'));
     const ids = Object.keys(byResident);
     return {
-      mainDate, mainLabel: dayLabel(mainDate), status, quiet, extra, notices, byResident,
+      mainDate, mainLabel: dayLabel(mainDate), status, quiet, extra, notices, byResident, guests,
       markIds: ids.filter(id => byResident[id].main.length > 0),
       fixedIds: ids.filter(id => byResident[id].fixed.length > 0),
       sheetIds: ids.filter(id => byResident[id].sheet.nurse.length > 0 || byResident[id].sheet.dated.length > 0),
-      any: status.length > 0 || ids.length > 0,
+      any: status.length > 0 || ids.length > 0 || guests.length > 0,
       // 上の帯を出すか：事業所の届いた／まだ・全体連絡・申し送りや期間つき固定のある人、のどれかがある時だけ
       // （申し送り書の中身しか無い日に、見出しだけの帯を毎日出さない）
       band: status.length > 0 || notices.length > 0 || ids.some(id => byResident[id].main.length > 0 || byResident[id].fixed.length > 0),

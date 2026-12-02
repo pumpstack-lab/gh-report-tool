@@ -71,6 +71,8 @@ def payload(date, late=False):
             {"resident_id": 102, "field": "eye", "kind": "dated", "body": "きのうで終わった点眼", "start_date": "2026-08-20", "until_date": PREV},
             {"resident_id": 102, "field": "bowel", "kind": "dated", "body": "きょうから始まる指示", "start_date": DATE, "until_date": None},
         ],
+        # 短期入所の方（日報の名簿にいない人）への申し送り
+        "guests": [{"facility": "komorebi", "target_date": PREV, "name": "架空短期", "body": "本日より短期入所利用（1泊2日）となります。" + EVIL}],
     }
 
 
@@ -141,6 +143,11 @@ def main():
             record("前の日で終わった指示は「で終了」と赤字で出る・きょうから始まる指示は「から」と出る",
                    "（9/3で終了）" in sheets.nth(0).inner_text() and sheets.nth(0).locator(".handover-ended").count() == 1
                    and "（9/4から）" in sheets.nth(0).inner_text(), sheets.nth(0).inner_text()[-80:])
+            guest = page.locator(".short-stay-entry .handover-guest")
+            record("短期入所の方への申し送りが、短期入所①②の欄の両方に名前つきで出る" if GH == 6 else "マハロ以外では短期入所の欄が無いので出ない",
+                   (guest.count() == 2 and "架空短期 さん・9/3（木） の申し送り" in guest.first.text_content() and "こもれび" in guest.first.text_content()
+                    and "本日より短期入所利用" in guest.first.text_content() and guest.first.locator("img").count() == 0) if GH == 6 else guest.count() == 0,
+                   f"枠の数={guest.count()}")
             base_det = box_a.locator("details.handover-base")
             record("ずっと出す文（特記事項・食事）も最初から開いて全文が読める",
                    base_det.count() == 1 and base_det.evaluate("d => d.open") and "特記事項・食事" in base_det.locator("summary").inner_text()
