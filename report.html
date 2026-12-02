@@ -1201,7 +1201,8 @@
       });
       mine.prev.forEach(n => {
         const det = box.appendChild(hoEl('details', 'handover-item handover-prev'));
-        det.appendChild(hoEl('summary', null, `前回（${n.day}・${n.name}）の申し送りを開く`));
+        det.open = true;   // 申し送りは全部、最初から開いて見せる（12/2 オーナー）
+        det.appendChild(hoEl('summary', null, `前回（${n.day}・${n.name}）の申し送り`));
         det.appendChild(hoEl('div', 'handover-text', n.body));
       });
       box.appendChild(link);

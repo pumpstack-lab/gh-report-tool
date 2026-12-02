@@ -163,7 +163,9 @@ def main():
             txt = entry(page, S).locator(".handover-box").inner_text()
             record("前の日の申し送り（日付・事業所名・時刻・改行）", "9/3（木） の申し送り" in txt and "こも庵・16:12" in txt and "爪切りをお願いします。" in txt, txt[:90])
             det = entry(page, A).locator("details.handover-prev")
-            record("前の日に送っていない事業所の分は、前回として畳んで出る", det.count() == 1 and det.evaluate("d => !d.open") and "9/1（火）" in det.locator("summary").inner_text())
+            record("前の日に送っていない事業所の分は、前回として最初から開いて出る（文が読める）",
+                   det.count() == 1 and det.evaluate("d => d.open") and "9/1（火）" in det.locator("summary").inner_text()
+                   and det.locator(".handover-text").is_visible() and "前回の文です。" in det.inner_text())
             record("仕込み文が動かない（文字のまま出る）",
                    page.evaluate("window.__pwned === undefined") and page.locator("#handover-band img, .handover-box img").count() == 0
                    and "<img src=x" in txt)
