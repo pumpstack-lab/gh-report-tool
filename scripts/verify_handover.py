@@ -142,10 +142,13 @@ def main():
                    "（9/3で終了）" in sheets.nth(0).inner_text() and sheets.nth(0).locator(".handover-ended").count() == 1
                    and "（9/4から）" in sheets.nth(0).inner_text(), sheets.nth(0).inner_text()[-80:])
             base_det = box_a.locator("details.handover-base")
-            record("ずっと出す文は畳んであり、押すと開く（特記事項・食事）",
-                   base_det.count() == 1 and base_det.evaluate("d => !d.open") and "特記事項・食事" in base_det.locator("summary").inner_text())
+            record("ずっと出す文（特記事項・食事）も最初から開いて全文が読める",
+                   base_det.count() == 1 and base_det.evaluate("d => d.open") and "特記事項・食事" in base_det.locator("summary").inner_text()
+                   and base_det.locator(".handover-text").first.is_visible()
+                   and "ずっと出す特記事項です。" in base_det.inner_text() and "一口大に切る" in base_det.inner_text())
             base_det.locator("summary").click()
-            record("開くと全文が読める", "ずっと出す特記事項です。" in base_det.inner_text() and "一口大に切る" in base_det.inner_text())
+            record("見出しを押すと畳める", base_det.evaluate("d => !d.open"))
+            base_det.locator("summary").click()
             record("申し送り書の中身しか無い人にも箱が出る（佐藤さんは畳んだ固定だけ＋前の日の申し送り）",
                    entry(page, S).locator("details.handover-base").count() == 1) if False else None
             page.screenshot(path=str(SHOTS / "_handover_sheet_375.png"), full_page=True)

@@ -1164,7 +1164,7 @@
         item.appendChild(hoEl('div', 'handover-text', f.body));
       });
       // 固定申し送り・看護からの申し送り（A3 の申し送り書と同じ中身）。
-      // 看護の指示と期間つきの特記事項は最初から見せる。ずっと出す文（特記事項・生理期間・食事）は長いので、押すと開く。
+      // 看護の指示・期間つきの特記事項・ずっと出す文（特記事項・生理期間・食事）とも、最初から開いて見せる。
       const sheet = mine.sheet || { nurse: [], dated: [], base: [] };
       const sheetLine = (parent, x) => {
         const line = parent.appendChild(hoEl('div', 'handover-sheet-line'));
@@ -1188,7 +1188,8 @@
       }
       if (sheet.base.length) {
         const det = box.appendChild(hoEl('details', 'handover-item handover-base'));
-        det.appendChild(hoEl('summary', null, `固定申し送り（${sheet.base.map(x => x.label).join('・')}）を開く`));
+        det.open = true;   // 最初から開いて見せる（12/2 オーナー）。見出しを押すと畳める
+        det.appendChild(hoEl('summary', null, `固定申し送り（${sheet.base.map(x => x.label).join('・')}）`));
         sheet.base.forEach(x => sheetLine(det, x));
       }
       // 日報の日付＝朝の日付なので、主に出すのは前の日の日中の分（日付を必ず添える）
