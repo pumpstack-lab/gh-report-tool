@@ -180,17 +180,9 @@
     .handover-lastday { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 6px; background: #c0392b; color: #fff; font-size: 12px; font-weight: bold; }
     .handover-prev summary { cursor: pointer; font-size: 13px; color: #666; min-height: 44px; display: flex; align-items: center; }
     .handover-base summary { cursor: pointer; font-size: 14px; font-weight: bold; color: #5a4a2a; min-height: 44px; display: flex; align-items: center; }
-    .handover-link { display: inline-flex; align-items: center; min-height: 44px; font-size: 13px; color: #9a4a0c; }
-    .handover-linkline { margin: 0 0 4px; }
-    #handover-band .handover-status { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-    .handover-chip { padding: 4px 10px; border-radius: 999px; font-size: 13px; border: 1px solid #cfd8dc; color: #666; background: #f4f6f7; }
-    .handover-chip.is-sent { border-color: #9ccc9f; color: #1b5e20; background: #edf7ee; font-weight: bold; }
-    .handover-people { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; font-size: 13px; color: #666; }
-    .handover-jump.is-none { border-color: #d5d5d5; background: #fff; color: #555; }
-    .handover-jump-mark { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 4px; font-size: 12px; font-weight: bold; color: #fff; background: #c8611f; }
-    .handover-jump-mark.is-fixed { background: #8a6d1a; }
     .handover-jump { min-height: 44px; padding: 6px 12px; font-size: 15px; font-family: inherit; border: 1.5px solid #f0c9a8; border-radius: 10px; background: #fffaf5; color: #9a4a0c; cursor: pointer; }
     .handover-error { font-size: 13px; color: #c0392b; }
+    .resident-tab-ho.is-fixed { background: #8a6d1a; }   /* 固＝期間つきの固定申し送り。申（事業所から）と色で分ける */
     .resident-tab-ho { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 6px; background: #c2570c; color: #fff; font-size: 12px; font-weight: bold; vertical-align: 1px; }
     .resident-tabs-toggle {
       display: block; margin: 0 0 14px; padding: 8px 12px; min-height: 44px;
@@ -1108,6 +1100,7 @@
       showResidentTab(keepKey);
     }
 
+    // 画面のボタンは外した（2026-12-02）。確認の台本が全員の欄を同時に見る時にだけ呼ぶ＝消さない
     function toggleResidentTabsAll() {
       residentTabsShowAll = !residentTabsShowAll;
       const toggle = document.getElementById('resident-tabs-toggle');
@@ -1139,7 +1132,6 @@
     let handoverDate = null;     // handoverView がどの日付の分か
     let handoverSeq = 0;         // 古い応答を捨てるための連番
     let handoverFetchedAt = 0;
-    const HANDOVER_FIXED_URL = 'https://care-stack-absence.onrender.com/handover/fixed';
 
     function hoEl(tag, cls, text) {
       const e = document.createElement(tag);
@@ -1239,7 +1231,8 @@
       return document.querySelector(`#residents-container .resident-entry[data-resident-id="${CSS.escape(String(id))}"]`);
     }
 
-    // タブの印：前の日（と当日）の個別の申し送りがある人だけ（固定は帯で拾う＝毎日付く印は読まれなくなるため）
+    // タブの印：申＝前の日（と当日）の事業所からの申し送りがある人／固＝期間つきの固定申し送りがある人。
+    // 帯の名前の並びを外したので（2026-12-02）、人ごとの手がかりはこの印だけ
     function refreshHandoverTabMarks() {
       document.querySelectorAll('.resident-tab-btn .resident-tab-ho').forEach(m => m.remove());
       if (!handoverView) return;
