@@ -116,58 +116,23 @@ def main():
             page.wait_for_selector("#handover-band:not([hidden])")
             record("関数にホームと日付を渡す", state["args"] == {"p_gh": GH, "p_date": DATE}, str(state.get("args")))
             band = page.inner_text("#handover-band")
-            record("帯は日報の前の日（9/3 木）の日中の分だと分かる", "9/3（木） の日中の分" in band, band[:60])
-            record("帯に 届いた／まだ が出る・始めていない事業所は出ない", "こも庵 16:12 届いた" in band and "レスポアール まだ" in band and "HANA" not in band, band[:80])
+            # 2026-12-02: 画面を必要最低限に。帯は事業所からの全体への連絡だけ（届いた／まだ・名前の並びは外した）
+            record("帯に 届いた／まだ は出ない", "届いた" not in band and "まだ" not in band and "HANA" not in band, band[:80])
             record("帯に全体連絡と報告者", "こも庵 の全体連絡（9/3（木））" in band and "明日は 15 分早く" in band and "報告者：架空職員" in band)
-            jumps = page.locator("#handover-band .handover-people .handover-jump").evaluate_all(
-                "bs => bs.map(b => [b.firstChild.textContent, [...b.querySelectorAll('.handover-jump-mark')].map(m => m.textContent).join(''), b.classList.contains('is-none')])")
-            record("帯に入居者が全員並ぶ（50 音順・申し送りのある人に 申、固定のある人に 固）", jumps == [[A, "固", False], [S, "申", False]], str(jumps))
-            marks = page.evaluate("() => [...document.querySelectorAll('.resident-tab-btn')].filter(b => b.querySelector('.resident-tab-ho')).map(b => b.dataset.tabKey)")
-            record("タブの印は前の日の申し送りがある人だけ", marks == [S], str(marks))
-
-            # 先頭（50 音順）の人＝固定だけの人
-            box = entry(page, A).locator(".handover-box")
-            txt = box.inner_text()
-            record("固定申し送りが入力欄の上に出る（出どころ・今日まで・入れた人）",
-                   "📌 固定申し送り" in txt and "グループホーム" in txt and "今日まで" in txt and "入れた人：架空ホーム職員" in txt, txt[:90])
-            record("注意文が出る", "処方の内容と所定の手順で確かめて" in txt)
-            box_a = entry(page, A).locator(".handover-box")
-            sheets = box_a.locator(".handover-sheet")
-            record("看護からの申し送りが最初から見える（欄の名前・期間・改行）",
-                   sheets.count() == 2 and "看護からの申し送り" in sheets.nth(0).inner_text() and "投薬" in sheets.nth(0).inner_text()
-                   and "（9/10まで）" in sheets.nth(0).inner_text() and "軟膏" in sheets.nth(0).inner_text() and "首から下\n背中" in sheets.nth(0).inner_text(),
-                   sheets.nth(0).inner_text()[:120] if sheets.count() else "無い")
-            record("** で囲んだ所だけ強調になり、印の字は出ない",
-                   sheets.nth(0).locator("strong.handover-strong").all_inner_texts() == ["1 日 1 回まで"] and "**" not in sheets.nth(0).inner_text())
-            record("期間つきの特記事項が最初から見える", "固定申し送り（期間つき）" in sheets.nth(1).inner_text() and "結膜炎のため入浴は最後" in sheets.nth(1).inner_text()
-                   and "（9/8まで）" in sheets.nth(1).inner_text())
-            record("前の日で終わった指示は「で終了」と赤字で出る・きょうから始まる指示は「から」と出る",
-                   "（9/3で終了）" in sheets.nth(0).inner_text() and sheets.nth(0).locator(".handover-ended").count() == 1
-                   and "（9/4から）" in sheets.nth(0).inner_text(), sheets.nth(0).inner_text()[-80:])
-            guest = page.locator(".short-stay-entry .handover-guest")
-            record("短期入所の方への申し送りが、短期入所①②の欄の両方に名前つきで出る" if GH == 6 else "マハロ以外では短期入所の欄が無いので出ない",
-                   (guest.count() == 2 and "架空短期 さん・9/3（木） の申し送り" in guest.first.text_content() and "こもれび" in guest.first.text_content()
-                    and "本日より短期入所利用" in guest.first.text_content() and guest.first.locator("img").count() == 0) if GH == 6 else guest.count() == 0,
-                   f"枠の数={guest.count()}")
-            base_det = box_a.locator("details.handover-base")
-            record("ずっと出す文（特記事項・食事）も最初から開いて全文が読める",
-                   base_det.count() == 1 and base_det.evaluate("d => d.open") and "特記事項・食事" in base_det.locator("summary").inner_text()
-                   and base_det.locator(".handover-text").first.is_visible()
-                   and "ずっと出す特記事項です。" in base_det.inner_text() and "一口大に切る" in base_det.inner_text())
-            base_det.locator("summary").click()
-            record("見出しを押すと畳める", base_det.evaluate("d => !d.open"))
-            base_det.locator("summary").click()
+            record("帯に名前の並びは無い（人を選ぶのは名前のタブだけ）", page.locator("#handover-band button").count() == 0)
+            record("「全員を表示」のボタンは画面に出ない", not page.locator("#resident-tabs-toggle").is_visible())
+            marks = page.evaluate("() => [...document.querySelectorAll('.resident-tab-btn')].map(b => [b.dataset.tabKey, [...b.querySelectorAll('.resident-tab-ho')].map(m => m.textContent).join('')]).filter(x => x[1])")
+            record("タブの印：前の日の申し送りがある人に 申、期間つきの固定がある人に 固", marks == [[A, "固"], [S, "申"]], str(marks))
             record("申し送り書の中身しか無い人にも箱が出る（佐藤さんは畳んだ固定だけ＋前の日の申し送り）",
                    entry(page, S).locator("details.handover-base").count() == 1) if False else None
             page.screenshot(path=str(SHOTS / "_handover_sheet_375.png"), full_page=True)
             order = entry(page, A).evaluate("e => { const k = [...e.children]; return k.findIndex(c => c.classList.contains('handover-box')) < k.findIndex(c => c.tagName === 'TEXTAREA'); }")
             record("箱は本文の入力欄より上", order)
-            href = box.locator("a.handover-link").get_attribute("href")
-            record("固定を足す・終えるの入口がその人を指す", href.endswith(f"/handover/fixed?gh={GH}&rid=102"), href)
+            record("日報の中に、固定申し送りを足す・終える入口は無い（読むだけ）", page.locator("a.handover-link").count() == 0 and "固定申し送りを足す" not in page.inner_text("body"))
 
-            # 帯の名前を押すとその人へ
-            page.locator("#handover-band .handover-jump", has_text=S).click()
-            record("帯の名前を押すとその人のタブが開く", entry(page, S).is_visible() and not entry(page, A).is_visible())
+            # 人を選ぶのは名前のタブ
+            page.locator(".resident-tab-btn", has_text=S).click()
+            record("名前のタブを押すとその人の欄が開く", entry(page, S).is_visible() and not entry(page, A).is_visible())
             txt = entry(page, S).locator(".handover-box").inner_text()
             record("前の日の申し送り（日付・事業所名・時刻・改行）", "9/3（木） の申し送り" in txt and "こも庵・16:12" in txt and "爪切りをお願いします。" in txt, txt[:90])
             det = entry(page, A).locator("details.handover-prev")
@@ -194,7 +159,7 @@ def main():
             state["late"] = True
             calls = state["calls"]
             page.evaluate("handoverFetchedAt = Date.now() - 6 * 60 * 1000; document.dispatchEvent(new Event('visibilitychange'));")
-            page.wait_for_function("document.getElementById('handover-band').textContent.includes('レスポアール 17:30 届いた')")
+            page.wait_for_function(f"() => handoverFetchedAt > Date.now() - 60 * 1000 && document.querySelector(\".resident-tab-btn[data-tab-key='{A}'] .resident-tab-ho\") && [...document.querySelectorAll(\".resident-tab-btn[data-tab-key='{A}'] .resident-tab-ho\")].some(m => m.textContent === '申')")
             record("前面に戻ると取り直す（5 分以上）", state["calls"] == calls + 1)
             record("入力中の人の箱は差し替えない", entry(page, A).locator(".handover-box").inner_text() == before and ta_a.input_value() == "入力中")
             page.locator("#report-date").focus()
@@ -209,18 +174,18 @@ def main():
             page.fill("#report-date", NEXT)
             page.dispatch_event("#report-date", "change")
             page.wait_for_function(f"() => reportLoadedFor === '{NEXT}'", timeout=8000)
-            page.wait_for_function("document.getElementById('handover-band').textContent.includes('届いていません')")
-            record("別の日では前の日の申し送りが残らない",
+            page.wait_for_function(f"() => handoverDate === '{NEXT}' && document.querySelectorAll('.handover-box').length === 0")
+            record("別の日では前の日の申し送りが残らない（帯も出ない）",
                    page.locator(".handover-box").count() == 0 and page.locator(".resident-tab-ho").count() == 0
-                   and "届いた" not in page.inner_text("#handover-band"))
-            record("申し送りの無い人にも固定の入口だけは出る", entry(page, A).locator("a.handover-link").count() == 1)
+                   and page.locator("#handover-band").is_hidden())
+            record("申し送りの無い人の欄には、申し送りの部品が何も見えない", entry(page, A).locator(".handover-box-slot:visible, a.handover-link").count() == 0)
             page.fill("#report-date", DATE); page.dispatch_event("#report-date", "change")
             page.wait_for_function("document.querySelectorAll('.handover-box').length > 0")
             page.route("**/rest/v1/reports*", lambda r: r.fulfill(status=500, content_type="application/json", body='{"message":"boom"}') if r.request.method == "GET" else r.fallback())
             page.fill("#report-date", "2026-09-06"); page.dispatch_event("#report-date", "change")
             page.wait_for_timeout(1500)
             record("日報の読み込みが失敗した日にも、前の日の申し送りは残らない",
-                   page.locator(".handover-box").count() == 0 and page.locator(".resident-tab-ho").count() == 0 and "届いた" not in page.inner_text("#handover-band"),
+                   page.locator(".handover-box").count() == 0 and page.locator(".resident-tab-ho").count() == 0 and page.locator("#handover-band").is_hidden(),
                    str(page.evaluate("[document.getElementById('report-date').value, handoverDate, reportLoadedFor, document.querySelectorAll('.handover-box').length, document.getElementById('handover-band').hidden, document.querySelectorAll('.resident-tab-ho').length, document.getElementById('handover-band').innerText]")))
             page.unroute("**/rest/v1/reports*")
             record("画面のエラーが無い", not errors, "; ".join(errors))
@@ -248,7 +213,7 @@ def main():
             page.unroute("**/rest/v1/rpc/handover_for_home")
             page.route("**/rest/v1/rpc/handover_for_home", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(payload(DATE))))
             page.locator("#handover-band .handover-jump", has_text="もう一度読み込む").click()
-            page.wait_for_function("document.getElementById('handover-band').textContent.includes('届いた')")
+            page.wait_for_function("document.getElementById('handover-band').textContent.includes('全体連絡')")
             record("「もう一度読み込む」で出し直せる", page.locator(".handover-box").count() >= 1)
             record("失敗しても日報は開ける", entry(page, A).locator(":scope > textarea").first.is_visible() and not errors)
             browser.close()

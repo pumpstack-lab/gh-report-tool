@@ -130,9 +130,8 @@ def new_page(browser, **kwargs):
 
 def show_all_residents(page):
     """2026-11-27: 利用者タブ導入で既定は1人ずつ表示。複数利用者を同時に触る台本向けに全員表示へ切り替える。"""
-    toggle = page.locator("#resident-tabs-toggle")
-    if toggle.count() > 0 and toggle.is_visible():
-        toggle.click()
+    # 「全員を表示」のボタンは画面から外した（2026-12-02）。台本は中の部品を直接呼んで全員の欄を出す
+    page.evaluate("() => { if (typeof toggleResidentTabsAll === 'function' && document.getElementById('resident-tabs-bar').children.length) toggleResidentTabsAll(); }")
 
 
 def case1_two_tabs_different_residents_both_survive(pw):

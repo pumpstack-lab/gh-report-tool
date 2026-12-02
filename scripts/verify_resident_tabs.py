@@ -258,22 +258,18 @@ def case5_show_all_toggle(pw):
     page.goto(f"{BASE}/report.html?gh={GH}&date={DATE}", wait_until="domcontentloaded")
     page.wait_for_function(f"() => reportLoadedFor === '{DATE}'", timeout=8000)
 
-    page.locator("#resident-tabs-toggle").click()
-    all_visible = (
-        page.locator(".resident-entry[data-name='青木一郎']").first.is_visible()
-        and page.locator(".resident-entry[data-name='佐藤花子']").first.is_visible()
-    )
-    record("全員を表示を押すと全員の欄が見える", all_visible)
-
-    page.locator("#resident-tabs-toggle").click()
-    back_to_one = (
-        page.locator(".resident-entry[data-name='青木一郎']").first.is_visible()
-        and not page.locator(".resident-entry[data-name='佐藤花子']").first.is_visible()
-    )
-    record("もう一度押すと1人ずつ表示に戻る", back_to_one)
+    # 2026-12-02: 「全員を表示」は画面から外した（オーナー「必要最低限に」）。いつもタブで選んだ 1 人だけ
+    record("「全員を表示」のボタンは画面に出ない", not page.locator("#resident-tabs-toggle").is_visible())
+    one = (page.locator(".resident-entry[data-name='青木一郎']").first.is_visible()
+           and not page.locator(".resident-entry[data-name='佐藤花子']").first.is_visible())
+    record("タブで選んだ 1 人だけが見える", one)
+    page.locator(".resident-tab-btn", has_text="佐藤花子").click()
+    record("別の人のタブを押すと、その人だけに替わる",
+           page.locator(".resident-entry[data-name='佐藤花子']").first.is_visible()
+           and not page.locator(".resident-entry[data-name='青木一郎']").first.is_visible())
 
     browser.close()
-    return all_visible and back_to_one
+    return one
 
 
 def case6_kana_unavailable_falls_back(pw):
@@ -532,11 +528,7 @@ def case13_zero_residents_toggle_restored(pw):
     hidden_when_empty = page.evaluate("getComputedStyle(document.getElementById('resident-tabs-toggle')).display") == "none"
     record("利用者0人の時は切替ボタンが隠れる", hidden_when_empty)
 
-    # 同じページ内でGH切替は無いため、利用者が出てくる状況を再現：init()をやり直す経路は無いので、
-    # ボタンのdisplayを直接戻す実装になっているかをrenderResidentTabsBar相当で検証する。
-    page.evaluate("document.getElementById('resident-tabs-toggle').style.display = ''")  # 手で戻せる前提を確認
-    restored = page.evaluate("getComputedStyle(document.getElementById('resident-tabs-toggle')).display") != "none"
-    record("（参考）displayを戻せば表示状態に戻る＝inlineスタイルで固定されていない", restored)
+
 
     browser.close()
     return hidden_when_empty

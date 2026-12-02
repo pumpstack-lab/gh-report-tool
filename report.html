@@ -197,6 +197,7 @@
       font-size: 14px; font-family: inherit; border: 1.5px solid #e6d8ca; border-radius: 10px;
       background: #fff; color: #7a8a9a; cursor: pointer;
     }
+    .resident-tabs-toggle[hidden] { display: none !important; }
     .resident-tabs-toggle.is-active { border-color: #dd6a12; color: #c2570c; }
     /* スマホではタブを小さく（入力の時に場所を取りすぎるため・2026-11-28 オーナー依頼）。8 人で 5 段→3 段 */
     @media (max-width: 600px) {
@@ -710,7 +711,8 @@
 
   <div class="section">
     <div class="section-label">【特記事項】</div>
-    <button type="button" id="resident-tabs-toggle" class="resident-tabs-toggle">全員を表示</button>
+    <!-- 「全員を表示」は画面から外した（2026-12-02 オーナー「画面を必要最低限に」）。いつもタブで選んだ 1 人だけを出す -->
+    <button type="button" id="resident-tabs-toggle" class="resident-tabs-toggle" hidden>全員を表示</button>
     <div id="resident-tabs-bar" class="resident-tabs-bar"></div>
     <div id="residents-container"></div>
   </div>
@@ -1100,7 +1102,6 @@
       refreshAllResidentTabFilledMarks();
       refreshConflictTabMarks();
       refreshHandoverTabMarks();
-      if (handoverView) renderHandoverBand();   // 帯の名前の並びを、作り直したタブ（よみがなが届いた後の 50 音順）にそろえる
       // 保っていた人がまだ居ればその人のまま、居なければ先頭（要件3）
       const keepKey = items.some(i => i.key === activeResidentTabKey) ? activeResidentTabKey : (items[0] && items[0].key);
       document.getElementById('residents-container').classList.add('tabs-mode');
@@ -1150,13 +1151,11 @@
     function buildHandoverBox(entry) {
       const rid = entry.dataset.residentId;
       const mine = handoverView && handoverView.byResident[String(rid)];
-      const link = hoEl('a', 'handover-link', '＋ 固定申し送りを足す・終える');
-      link.href = `${HANDOVER_FIXED_URL}?gh=${encodeURIComponent(ghNum)}&rid=${encodeURIComponent(rid)}`;
-      link.target = '_blank'; link.rel = 'noopener';   // 別の画面で開く（書きかけの日報から離れさせない）
+      // 日報では申し送りを読むだけ。固定申し送りを足す・終える入口は外した（2026-12-02 オーナー「必要最低限に」。足すのは管理画面から）
       if (!mine) {
-        const line = hoEl('div', 'handover-box-slot handover-linkline');
-        line.appendChild(link);
-        return line;
+        const empty = hoEl('div', 'handover-box-slot');   // 申し送りが無い人は何も出さない（差し替えの目印として空の枠だけ置く）
+        empty.hidden = true;
+        return empty;
       }
       const box = hoEl('div', 'handover-box-slot handover-box');
       box.appendChild(hoEl('div', 'handover-caution', HandoverView.CAUTION));
@@ -1209,7 +1208,6 @@
         det.appendChild(hoEl('summary', null, `前回（${n.day}・${n.name}）の申し送り`));
         det.appendChild(hoEl('div', 'handover-text', n.body));
       });
-      box.appendChild(link);
       return box;
     }
 
@@ -1254,6 +1252,15 @@
         mark.setAttribute('aria-label', '申し送りあり');
         btn.appendChild(mark);
       });
+      (handoverView.fixedIds || []).forEach(id => {
+        const entry = handoverEntryById(id);
+        if (!entry) return;
+        const btn = document.querySelector(`.resident-tab-btn[data-tab-key="${CSS.escape(entry.dataset.name)}"]`);
+        if (!btn) return;
+        const mark = hoEl('span', 'resident-tab-ho is-fixed', '固');
+        mark.setAttribute('aria-label', '固定申し送りあり');
+        btn.appendChild(mark);
+      });
     }
 
     function renderHandoverBand(errorText) {
@@ -1268,48 +1275,16 @@
         band.hidden = false;
         return;
       }
-      if (!handoverView || !(handoverView.band || errorText)) { band.hidden = true; return; }
-      band.appendChild(hoEl('div', 'section-label', `【事業所からの申し送り】${handoverView.mainLabel} の日中の分`));
-      const st = band.appendChild(hoEl('div', 'handover-status'));
-      if (handoverView.quiet) {
-        // 前の日にどこも送っていない＝休みの日と見て、「まだ」を並べない
-        st.appendChild(hoEl('span', 'handover-chip', `${handoverView.mainLabel} の申し送りは届いていません`));
-      } else {
-        handoverView.status.forEach(s => st.appendChild(hoEl('span', 'handover-chip' + (s.sent ? ' is-sent' : ''), s.text)));
-      }
-      if (handoverView.extra.length) {
-        const ex = band.appendChild(hoEl('div', 'handover-status'));
-        ex.appendChild(hoEl('span', 'handover-chip', `${HandoverView.dayLabel(handoverDate)} の分：`));
-        handoverView.extra.forEach(t => ex.appendChild(hoEl('span', 'handover-chip is-sent', t)));
-      }
+      // 帯に出すのは、事業所からの全体への連絡だけ（2026-12-02 オーナー「画面が複雑・人を選ぶ所が 2 つある」）。
+      // 事業所の 届いた／まだ と 名前の並びは外した。人を選ぶのは下の名前のタブ 1 か所（申し送りがある人には印）。
+      if (!handoverView || !handoverView.notices.length) { band.hidden = true; return; }
+      band.appendChild(hoEl('div', 'section-label', '【事業所からの連絡】'));
       handoverView.notices.forEach(n => {
         const item = band.appendChild(hoEl('div', 'handover-item'));
         const head = item.appendChild(hoEl('div', 'handover-head', `${n.name} の全体連絡（${n.day}）`));
         if (n.reporter) head.appendChild(hoEl('span', 'handover-sub', `報告者：${n.reporter}`));
         item.appendChild(hoEl('div', 'handover-text', n.body));
       });
-      // 入居者は全員、名前を並べる（押すとその人の欄へ）。申し送りの無い人も出す＝「この人は無い」と分かるように。
-      // 印：申＝事業所からの申し送りあり／固＝期間つきの固定申し送りあり
-      const entries = [...document.querySelectorAll('#residents-container .resident-entry[data-resident-id]')];
-      // 並びは、下の名前のタブと同じ（50 音順）にそろえる
-      const tabOrder = [...document.querySelectorAll('.resident-tab-btn[data-tab-key]')].map(t => t.dataset.tabKey);
-      const pos = e => { const i = tabOrder.indexOf(e.dataset.name); return i < 0 ? 9999 : i; };
-      entries.sort((x, y) => pos(x) - pos(y));
-      if (entries.length) {
-        const marked = new Set(handoverView.markIds), fixedSet = new Set(handoverView.fixedIds);
-        const row = band.appendChild(hoEl('div', 'handover-people'));
-        row.appendChild(hoEl('span', null, '入居者（押すとその人の欄へ）：'));
-        entries.forEach(entry => {
-          const id = String(entry.dataset.residentId);
-          const has = marked.has(id), fix = fixedSet.has(id);
-          const b = row.appendChild(hoEl('button', 'handover-jump' + (has || fix ? '' : ' is-none'), entry.dataset.name));
-          b.type = 'button';
-          if (has) { const m = b.appendChild(hoEl('span', 'handover-jump-mark', '申')); m.setAttribute('aria-label', '事業所からの申し送りあり'); }
-          if (fix) { const m = b.appendChild(hoEl('span', 'handover-jump-mark is-fixed', '固')); m.setAttribute('aria-label', '固定申し送りあり'); }
-          if (!has && !fix) b.setAttribute('aria-label', `${entry.dataset.name}（事業所からの申し送りなし）`);
-          b.addEventListener('click', () => openResidentTabAndFocus(entry.dataset.name, entry.querySelector('.handover-box-slot') || entry));
-        });
-      }
       band.hidden = false;
     }
 

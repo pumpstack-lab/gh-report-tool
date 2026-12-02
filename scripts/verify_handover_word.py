@@ -50,7 +50,7 @@ def run(browser, port, with_handover):
     if with_handover:
         page.wait_for_selector("#handover-band:not([hidden])")
         page.wait_for_selector(".handover-box", state="attached")
-    page.locator("#resident-tabs-toggle").click()            # 全員を表示
+    page.evaluate("toggleResidentTabsAll()")                 # 全員の欄を出す（ボタンは画面から外した・中の部品を直接呼ぶ）
     for name, text in [("青木一郎", "夕食は完食。\n21 時に就寝。\n\n朝は 6 時に起床。"), ("佐藤花子", "既存の本文（佐藤さん）\n入浴あり。")]:
         ta = page.locator(f".resident-entry[data-name='{name}'] > textarea").first
         ta.fill(text)
