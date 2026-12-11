@@ -292,6 +292,58 @@ def main():
             record("3 秒後に自動で送り直して入る・赤字が消える", len(rows) == 1 and rows[0].get("start_min") == 1380 and not r1.locator(".sleep-msg").is_visible(), f"rows={len(rows)}")
             page.close()
 
+            # 11b. 追加に失敗した（まだ保存されていない）行を消す→隠れたまま残らない
+            fail = [5]
+            page, rows, calls, gets, errors = open_page(b, post_fail=fail)
+            r1 = srow(page)
+            r1.locator(".sleep-sh").select_option("23"); r1.locator(".sleep-sm").select_option("0")
+            settle(page, calls, 1)
+            r1.locator(".sleep-del-btn").click()
+            page.wait_for_timeout(500)
+            record("失敗中の未保存の行を消す→行が外れて、空の 1 行が出し直される", page.locator(".sleep-row").count() == 1 and page.locator(".sleep-row:visible").count() == 1
+                   and srow(page).locator(".sleep-sh").input_value() == "" and not srow(page).locator(".sleep-msg").is_visible() and len(rows) == 0,
+                   f"all={page.locator('.sleep-row').count()} visible={page.locator('.sleep-row:visible').count()}")
+            page.close()
+
+            # 11c. 保存済みの行を消そうとして失敗→中身ごと戻る
+            keep = [{"id": 1, "resident_id": 102, "report_date": DATE, "start_min": 1320, "end_min": 90, "wake_note": "トイレ"}]
+            fail = [5]
+            page, rows, calls, gets, errors = open_page(b, rows=keep, post_fail=fail)
+            srow(page).locator(".sleep-del-btn").click()
+            settle(page, calls, 1)
+            r1 = srow(page)
+            record("消せなかった行は、中身ごと見える所に戻る（赤字つき）", page.locator(".sleep-row:visible").count() == 1 and r1.locator(".sleep-sh").input_value() == "22"
+                   and r1.locator(".sleep-note").input_value() == "トイレ" and "保存できていません" in r1.locator(".sleep-msg").inner_text() and len(rows) == 1)
+            page.close()
+
+            # 11d. 理由を打ったまま欄を離れなくても保存される
+            page, rows, calls, gets, errors = open_page(b)
+            srow(page).locator(".sleep-note").click()
+            page.keyboard.type("トイレ")
+            page.wait_for_timeout(2300)
+            record("理由を打って手を止める→欄を離れなくても保存される", len(rows) == 1 and rows[0].get("wake_note") == "トイレ"
+                   and page.evaluate("() => document.activeElement.classList.contains('sleep-note')") and srow(page).locator(".sleep-note").input_value() == "トイレ", f"rows={len(rows)}")
+            page.keyboard.type("（2回）")
+            page.evaluate("() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); }")
+            page.wait_for_timeout(500)
+            record("打った直後に画面を隠す→待たずに送る・行は増えない", len(rows) == 1 and rows[0].get("wake_note") == "トイレ（2回）", json.dumps(rows, ensure_ascii=False))
+            record("画面のエラー 0（理由の保存）", errors == [], str(errors))
+            page.close()
+
+            # 11e. 画面に戻った時、触っていなければ読み直す（ほかの端末が足した行が見える）
+            page, rows, calls, gets, errors = open_page(b)
+            rows.append({"id": 50, "resident_id": 102, "report_date": DATE, "start_min": 1260, "end_min": None, "wake_note": None})
+            page.evaluate("() => { document.activeElement && document.activeElement.blur(); document.dispatchEvent(new Event('visibilitychange')); }")
+            page.wait_for_timeout(600)
+            record("画面に戻る→ほかの端末が足した行（21:00〜）が出る", srow(page).locator(".sleep-sh").input_value() == "21" and len(gets) == 2, f"gets={len(gets)}")
+            # 書きかけ（時だけ選んだ）がある間は読み直さない
+            page.locator(".sleep-add-btn").click()
+            srow(page, 1).locator(".sleep-sh").select_option("2")
+            page.evaluate("() => { document.activeElement && document.activeElement.blur(); document.dispatchEvent(new Event('visibilitychange')); }")
+            page.wait_for_timeout(500)
+            record("書きかけの行がある間は読み直さない（選びかけを消さない）", len(gets) == 2 and srow(page, 1).locator(".sleep-sh").input_value() == "2", f"gets={len(gets)}")
+            page.close()
+
             # 12. 対象の人が居ないホーム・印の表が読めない・行の表が読めない
             page, rows, calls, gets, errors = open_page(b, targets=[])
             record("印が無い：欄なし・行の読み込みにも行かない", page.locator(".sleep-block").count() == 0 and gets == [] and errors == [], f"{len(gets)} {errors}")
