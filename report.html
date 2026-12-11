@@ -13,6 +13,7 @@
   <script src="scripts/report_guard.js?v=2"></script>
   <script src="scripts/temperature_logic.js?v=2"></script>
   <script src="scripts/bath_logic.js?v=3"></script>
+  <script src="scripts/sleep_logic.js?v=1"></script>
   <script src="scripts/report_patch.js?v=2"></script>
   <script src="scripts/save_retry.js?v=1"></script>
   <script src="scripts/report_draft.js?v=1"></script>
@@ -652,6 +653,24 @@
     .bath-msg.is-hint { color:#666; background:#f3efeb; }
     .bath-msg.is-warn { color:#7a5200; background:#fff4d6; }
     .bath-msg.is-error { color:#c0392b; background:#fdecea; }
+    /* 睡眠記録（DB の印が付いた人だけ）。設計: docs/superpowers/specs/2026-12-11-sleep-spans-design.md */
+    .sleep-block { display:flex; flex-direction:column; gap:8px; margin-top:10px; padding-top:10px; border-top:1px dashed #d9c7b8; font-size:13px; }
+    .sleep-header { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+    .sleep-label { font-weight:bold; color:#c2570c; }
+    .sleep-copy-btn { padding:4px 10px; font-size:12px; font-family:inherit; background:#fff; color:#c2570c; border:1px solid #dd6a12; border-radius:6px; }
+    .sleep-rows { display:flex; flex-direction:column; gap:10px; }
+    .sleep-row { display:flex; flex-direction:column; gap:6px; padding:8px; border:1px solid #eadfd5; border-radius:8px; background:#fffdfb; }
+    .sleep-trow { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+    .sleep-trow-label { width:5.2em; color:#666; white-space:nowrap; }
+    .sleep-help { font-size:12px; color:#666; }
+    .sleep-foot { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+    .sleep-select { min-height:44px; padding:8px 6px; font-size:16px; font-family:inherit; border:1px solid #d9c7b8; border-radius:8px; background:#fff; color:#333; }
+    .sleep-note { flex:1 1 9em; min-width:0; min-height:44px; padding:8px; font-size:16px; font-family:inherit; border:1px solid #d9c7b8; border-radius:8px; background:#fff; color:#333; box-sizing:border-box; }
+    .sleep-select:disabled, .sleep-note:disabled { background:#f3efeb; color:#999; }
+    .sleep-del-btn { margin-left:auto; min-height:44px; padding:0 12px; font-size:13px; font-family:inherit; background:#fff; color:#7a5a45; border:1px solid #d9c7b8; border-radius:8px; }
+    .sleep-add-btn { align-self:flex-start; min-height:44px; padding:0 14px; font-size:13px; font-family:inherit; background:#fff; color:#c2570c; border:1px dashed #dd6a12; border-radius:8px; }
+    .sleep-add-btn:disabled, .sleep-del-btn:disabled { opacity:.5; }
+    .sleep-saved { font-size:11px; color:#1e7a44; }
   </style>
 </head>
 <body>
@@ -941,9 +960,11 @@
         '.diaper-stepper-btn, #photo-upload-area, .btn-remove-photo, ' +
         '.bowel-add-btn, .bowel-none-checkbox, .bowel-row-del-btn, ' +
         '.bowel-hour-select, .bowel-minute-select, .bowel-stool-select, .bowel-amount-select, .bowel-place-select, ' +
-        '.patrol-checkbox, .patrol-copy-btn, .temp-input, .temp-extra-time, .temp-extra-del, .temp-add-btn, .bath-select'
+        '.patrol-checkbox, .patrol-copy-btn, .temp-input, .temp-extra-time, .temp-extra-del, .temp-add-btn, .bath-select, ' +
+        '.sleep-input, .sleep-add-btn, .sleep-del-btn'
       ).forEach(el => {
         if (el.classList.contains('bath-select')) { el.disabled = isDisabled || bathLoadedForDate !== dateEl.value; return; }
+        if (el.matches('.sleep-input, .sleep-add-btn, .sleep-del-btn')) { el.disabled = isDisabled || sleepLoadedForDate !== dateEl.value; return; }
         // 見回りは読み込みが終わっていない/失敗している間は有効化しない（renderPatrolBlock と同じ条件）
         if (el.classList.contains('patrol-checkbox')) { el.disabled = isDisabled || !patrolLoadedForDate; return; }
         if (el.matches('.temp-input, .temp-extra-time, .temp-extra-del, .temp-add-btn')) { el.disabled = isDisabled || tempLoadedForDate !== dateEl.value; return; }
@@ -2048,6 +2069,212 @@
       }
       bathRecords[subject] = saved; done();
       showSaved();
+    }
+
+    // ─── 睡眠記録（寝ていた時間の行）。設計: docs/superpowers/specs/2026-12-11-sleep-spans-design.md ───
+    // 欄を出すのは DB の印（sleep_log_residents）が付いた人だけ。1 人 1 日に何行でも。変えるたびにその行だけ保存する（保存ボタンなし）。
+    let sleepTargetIds = new Set();      // 欄を出す人の resident_id（文字）。名簿と同じ往復で 1 回だけ読む
+    let sleepEnabled = false;            // このホームに対象の人が居るか（居なければ sleep_spans を取りに行かない）
+    let sleepLoadedForDate = null;       // 読み込みが完了している日付（未完了/失敗なら null）
+    let sleepSpans = {};                 // key: String(resident_id) → [{id, start_min, end_min, wake_note}]
+    let sleepLoadSeq = 0;                // 日付を素早く切り替えた時に古い応答を捨てるための連番
+    const SLEEP_COLS = 'id, resident_id, start_min, end_min, wake_note';
+    const SLEEP_SAVE_ERROR = '保存できていません。通信を確認してください（自動でもう一度送ります）';
+    const SLEEP_SAVE_GIVEUP = '保存できませんでした。通信を確認して、画面を読み込み直してください';
+    const SLEEP_RETRY_MS = 3000, SLEEP_RETRY_MAX = 3;
+    const SLEEP_CONFLICT_NOTE = 'ほかの端末で先に変更されていました。最新の内容を表示しています。必要ならもう一度入力してください';
+    const SLEEP_DELETE_CONFIRM = 'この行を消しますか？';
+    function setSleepTargets(rows, residentRows) {
+      sleepTargetIds = new Set((rows || []).map(r => String(r.resident_id)));
+      sleepEnabled = (residentRows || []).some(r => sleepTargetIds.has(String(r.id)));
+    }
+    async function loadSleepSpans(dateISO) {
+      if (!sleepEnabled) return;         // 対象の人が居ないホームは取りに行かない（往復を増やさない）
+      const seq = ++sleepLoadSeq;
+      sleepLoadedForDate = null; sleepSpans = {};
+      const { data, error } = await db.from('sleep_spans').select(SLEEP_COLS)
+        .eq('gh_num', parseInt(ghNum)).eq('report_date', dateISO);
+      if (seq !== sleepLoadSeq) return;  // 後から始まった読み込みが正
+      if (error) { console.error('sleep_spans load failed:', error.message); return; } // 表が無くても日報は止めない
+      (data || []).forEach(r => { (sleepSpans[String(r.resident_id)] = sleepSpans[String(r.resident_id)] || []).push(r); });
+      sleepLoadedForDate = dateISO;
+    }
+    function sleepSelectHtml(cls, label, placeholder, values, textFn) {
+      return `<select class="sleep-input sleep-select ${cls}" aria-label="${label}" disabled><option value="">${placeholder}</option>${values.map(v => `<option value="${v}">${textFn(v)}</option>`).join('')}</select>`;
+    }
+    /** 対象の人のタブにだけ欄を作る。nameFn: 保存時の表示名を返す関数 */
+    function renderSleepSection(container, residentIdArg, nameFn) {
+      const residentId = String(residentIdArg);
+      if (!sleepTargetIds.has(residentId)) return null;
+      const block = document.createElement('div');
+      block.className = 'sleep-block'; block.dataset.residentId = residentId; block._sleepNameFn = nameFn;
+      block.innerHTML = `
+        <div class="sleep-header">
+          <div><span class="sleep-label">睡眠記録</span><span class="temp-date sleep-date"></span></div>
+          <button type="button" class="sleep-copy-btn" style="display:none">コピー</button>
+        </div>
+        <div class="sleep-help">寝ていた時間を 1 行に。途中で起きたら「起きた理由」を書いて、次の行に続きを入れます（朝の起床は理由なしで）。</div>
+        <div class="sleep-rows"></div>
+        <button type="button" class="sleep-add-btn" disabled>＋ 行を追加</button>
+        <div class="bath-msg is-warn sleep-block-msg" style="display:none"></div>
+        <div class="bath-msg is-error sleep-unavailable" style="display:none">睡眠記録を読み込めませんでした。再読み込みしてください</div>`;
+      block.querySelector('.sleep-add-btn').addEventListener('click', () => {
+        const row = appendSleepRow(block, null);
+        row.querySelector('.sleep-sh').focus();
+      });
+      block.querySelector('.sleep-copy-btn').addEventListener('click', (ev) => {
+        const text = sleepCopyTextOf(block);
+        if (text) copyTextWithFallback(block, text, ev.currentTarget, 'sleep-copy-fallback');
+      });
+      container.appendChild(block);
+      refreshSleepBlock(block);
+      return block;
+    }
+    function sleepStateOf(row) {
+      const num = (cls) => { const v = row.querySelector(cls).value; return v === '' ? null : Number(v); };
+      return { sh: num('.sleep-sh'), sm: num('.sleep-sm'), eh: num('.sleep-eh'), em: num('.sleep-em'), note: row.querySelector('.sleep-note').value };
+    }
+    function sleepCopyTextOf(block) {
+      return SleepLogic.buildCopyText(Array.from(block.querySelectorAll('.sleep-row')).map(r => r._sleepRec).filter(Boolean));
+    }
+    function refreshSleepCopy(block) {
+      block.querySelector('.sleep-copy-btn').style.display = sleepCopyTextOf(block) ? '' : 'none';
+      const fb = block.querySelector('.sleep-copy-fallback'); if (fb) fb.remove(); // 共有の端末に文を残さない
+    }
+    function saySleep(row, text, cls) {
+      const msg = row.querySelector('.sleep-msg');
+      msg.textContent = text; msg.className = `bath-msg sleep-msg ${cls || 'is-hint'}`; msg.style.display = text ? '' : 'none';
+    }
+    /** 1 行を足す。rec: 保存済みの行（新しい空の行は null） */
+    function appendSleepRow(block, rec) {
+      const row = document.createElement('div');
+      row.className = 'sleep-row'; row._sleepRec = rec || null;
+      const hourSel = (cls, label) => sleepSelectHtml(cls, label, '時', SleepLogic.HOURS, h => `${h}時`);
+      const minSel = (cls, label) => sleepSelectHtml(cls, label, '分', SleepLogic.MINUTES, m => `${String(m).padStart(2, '0')}分`);
+      row.innerHTML = `
+        <div class="sleep-trow"><span class="sleep-trow-label">何時から</span>${hourSel('sleep-sh', '寝た時')}${minSel('sleep-sm', '寝た分')}</div>
+        <div class="sleep-trow"><span class="sleep-trow-label">何時まで</span>${hourSel('sleep-eh', '起きた時')}${minSel('sleep-em', '起きた分')}</div>
+        <div class="sleep-trow"><span class="sleep-trow-label">起きた理由</span><input type="text" class="sleep-input sleep-note" maxlength="${SleepLogic.NOTE_MAX}" placeholder="トイレ など" aria-label="起きた理由・メモ" disabled></div>
+        <div class="sleep-foot"><span class="sleep-saved" style="display:none">✓ 保存しました</span><button type="button" class="sleep-del-btn" disabled>この行を消す</button></div>
+        <div class="bath-msg sleep-msg" style="display:none"></div>`;
+      const st = SleepLogic.stateFromRecord(rec);
+      const set = (cls, v) => { row.querySelector(cls).value = v == null ? '' : String(v); };
+      set('.sleep-sh', st.sh); set('.sleep-sm', st.sm); set('.sleep-eh', st.eh); set('.sleep-em', st.em);
+      row.querySelector('.sleep-note').value = st.note;
+      const ready = sleepLoadedForDate === dateEl.value;
+      row.querySelectorAll('.sleep-input, .sleep-del-btn').forEach(el => { el.disabled = !ready; });
+      row.addEventListener('change', (ev) => {
+        if (!ev.target.classList.contains('sleep-input')) return;
+        row.querySelector('.sleep-saved').style.display = 'none';
+        row._sleepRetry = 0; row._sleepRemoving = false; // 消せずに戻ってきた行を直した時は、消す操作を取りやめる
+        persistSleep(row);
+      });
+      row.querySelector('.sleep-del-btn').addEventListener('click', () => {
+        const hasContent = !!row._sleepRec || SleepLogic.decide(sleepStateOf(row), false).action !== 'none';
+        if (hasContent && !confirm(SLEEP_DELETE_CONFIRM)) return;
+        row.querySelectorAll('.sleep-select').forEach(el => { el.value = ''; });
+        row.querySelector('.sleep-note').value = '';
+        row._sleepRemoving = true; row.style.display = 'none';
+        persistSleep(row);
+      });
+      block.querySelector('.sleep-rows').appendChild(row);
+      return row;
+    }
+    /** 保存済みの値に画面を合わせる（読み込み完了時・ぶつかった時に呼ぶ）。行が無ければ空の 1 行を最初から見せる */
+    function refreshSleepBlock(block) {
+      const ready = sleepLoadedForDate === dateEl.value;
+      const dates = TemperatureLogic.slotDateLabels(dateEl.value);
+      block.querySelector('.sleep-date').textContent = dates.evening ? `${dates.evening}夕〜${dates.morning}朝` : '';
+      block.querySelector('.sleep-rows').innerHTML = '';
+      const recs = SleepLogic.sortRows(sleepSpans[block.dataset.residentId] || []);
+      recs.forEach(rec => appendSleepRow(block, rec));
+      if (recs.length === 0) appendSleepRow(block, null);
+      block.querySelector('.sleep-add-btn').disabled = !ready;
+      block.querySelector('.sleep-unavailable').style.display = sleepLoadedForDate ? 'none' : '';
+      block.querySelector('.sleep-block-msg').style.display = 'none';
+      refreshSleepCopy(block);
+    }
+    function refreshAllSleepBlocks() { document.querySelectorAll('.sleep-block').forEach(refreshSleepBlock); }
+    /** 1 行ぶんの保存。続けて変えた時は順に 1 本ずつ送る（追加が 2 回飛んで行が二重になるのを防ぐ） */
+    async function persistSleep(row) {
+      row._sleepDirty = true;
+      if (row._sleepBusy) return;
+      row._sleepBusy = true;
+      try {
+        while (row._sleepDirty) { row._sleepDirty = false; await saveSleepOnce(row); }
+      } finally {
+        row._sleepBusy = false;
+        // 「消す」を押した行：消し終えたら画面からも外す（最後の 1 行だったら空の行を出し直す）
+        if (row._sleepRemoving && !row._sleepRec && !row._sleepRetry && row.isConnected) {
+          const block = row.closest('.sleep-block');
+          row.remove();
+          if (block && !block.querySelector('.sleep-row')) appendSleepRow(block, null);
+          if (block) refreshSleepCopy(block);
+        }
+      }
+    }
+    function resendUnsavedSleep() {
+      document.querySelectorAll('.sleep-row').forEach(row => { if (row._sleepRetry) { row._sleepRetry = 0; persistSleep(row); } });
+    }
+    window.addEventListener('online', resendUnsavedSleep);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) resendUnsavedSleep(); });
+    async function saveSleepOnce(row) {
+      const block = row.closest('.sleep-block');
+      if (!block) return;
+      const residentId = block.dataset.residentId, dateAt = dateEl.value;
+      if (sleepLoadedForDate !== dateAt) return; // 日付切替の隙間で別日付に書かない
+      const d = SleepLogic.decide(sleepStateOf(row), !!row._sleepRec), prev = row._sleepRec;
+      const stale = () => sleepLoadedForDate !== dateAt || dateEl.value !== dateAt;
+      const fail = () => {
+        row._sleepRetry = (row._sleepRetry || 0) + 1;
+        const again = row._sleepRetry <= SLEEP_RETRY_MAX;
+        if (row._sleepRemoving) row.style.display = ''; // 消せなかった行は見える所に戻す
+        saySleep(row, again ? SLEEP_SAVE_ERROR : SLEEP_SAVE_GIVEUP, 'is-error');
+        if (again) setTimeout(() => { if (row.isConnected && dateEl.value === dateAt) persistSleep(row); }, SLEEP_RETRY_MS);
+      };
+      const done = (showSaved) => {
+        row._sleepRetry = 0;
+        saySleep(row, d.hint || '', 'is-hint');
+        if (showSaved && !row._sleepDirty && !d.hint) row.querySelector('.sleep-saved').style.display = '';
+        refreshSleepCopy(block);
+      };
+      /** 書き換えが 0 件＝ほかの端末で消されていた。その人の行を読み直して知らせる */
+      const conflict = async () => {
+        const { data, error } = await db.from('sleep_spans').select(SLEEP_COLS)
+          .eq('gh_num', parseInt(ghNum)).eq('report_date', dateAt).eq('resident_id', parseInt(residentId, 10));
+        if (stale()) return;
+        if (error) { console.error('sleep_spans reload failed:', error.message); fail(); return; }
+        sleepSpans[residentId] = data || [];
+        refreshSleepBlock(block);
+        const msg = block.querySelector('.sleep-block-msg'); msg.textContent = SLEEP_CONFLICT_NOTE; msg.style.display = '';
+      };
+      if (d.action === 'none') { saySleep(row, d.error || d.hint || '', d.error ? 'is-error' : 'is-hint'); return; }
+      if (d.action === 'delete') {
+        const { error } = await db.from('sleep_spans').delete().eq('id', prev.id).select('id');
+        if (stale()) return;
+        if (error) { console.error('sleep_spans delete failed:', error.message); fail(); return; }
+        row._sleepRec = null; // 0 件でも「もう無い」＝やりたかったとおり
+        done(false);
+        return;
+      }
+      if (SleepLogic.sameFields(d.fields, prev)) { done(true); return; }
+      const stamp = new Date().toISOString();
+      if (prev) {
+        const { data, error } = await db.from('sleep_spans')
+          .update(Object.assign({ resident_name: block._sleepNameFn(), updated_at: stamp }, d.fields)).eq('id', prev.id).select(SLEEP_COLS);
+        if (stale()) return;
+        if (error) { console.error('sleep_spans save failed:', error.message); fail(); return; }
+        if (!data || data.length === 0) { await conflict(); return; }
+        row._sleepRec = data[0];
+      } else {
+        const payload = Object.assign({ gh_num: parseInt(ghNum), report_date: dateAt, resident_id: parseInt(residentId, 10),
+          resident_name: block._sleepNameFn(), updated_at: stamp }, d.fields);
+        const { data, error } = await db.from('sleep_spans').insert(payload).select(SLEEP_COLS);
+        if (stale()) return;
+        if (error || !data || data.length === 0) { console.error('sleep_spans save failed:', error && error.message); fail(); return; }
+        row._sleepRec = data[0];
+      }
+      done(true);
     }
 
     const BOWEL_DRAFT_KEY_PREFIX = 'bowel_draft_';  // localStorage: `${prefix}${ghNum}_${dateISO}_${residentId}`
@@ -3876,11 +4103,12 @@
       if (!reportLoadSeq.isCurrent(loadSeq)) return;
       restoreBowelDrafts(dateISO);
       loadHandover(dateISO); // 待たない（申し送りは後から差し込む。日報の表示を遅らせない）
-      await Promise.all([loadPatrolRecords(dateISO), loadTemperatureRecords(dateISO), loadBathRecords(dateISO)]);
+      await Promise.all([loadPatrolRecords(dateISO), loadTemperatureRecords(dateISO), loadBathRecords(dateISO), loadSleepSpans(dateISO)]);
       if (!reportLoadSeq.isCurrent(loadSeq)) return;
       rerenderPatrolBlocks();
       refreshAllTemperatureRows();
       refreshAllBathRows();
+      refreshAllSleepBlocks();
       reportLoadedFor = dateISO;
       reportDirty = false; // ここでDOMはサーバー内容と一致済みなので、ロード中の入力(blocked)は破棄してよい
       offerDraftRestore(dateISO, (data && data.residents) || {});
@@ -4086,12 +4314,15 @@
       await initStaffAndHolidays();
       updateHolidayIndicator();
 
-      const [{ data: residentsData }, { data: reportData, error: reportError }, kanaResult] = await Promise.all([
+      const [{ data: residentsData }, { data: reportData, error: reportError }, kanaResult, sleepTargetResult] = await Promise.all([
         db.from('residents').select('id, name').eq('gh_num', parseInt(ghNum)).eq('active', true).order('sort_order'),
         db.from('reports').select('*').eq('gh_num', parseInt(ghNum)).eq('report_date', dateISO).maybeSingle(),
         // よみがなは読めなくても日報を止めない（表が無い・権限が無い・通信失敗でも今の並びで動く）。
-        db.from('resident_kana').select('resident_id, kana').then(r => r, () => ({ data: null, error: true }))
+        db.from('resident_kana').select('resident_id, kana').then(r => r, () => ({ data: null, error: true })),
+        // 睡眠記録の欄を出す人の印。読めなくても日報を止めない（表が無い DB では欄が出ないだけ）。
+        db.from('sleep_log_residents').select('resident_id').then(r => r, () => ({ data: null, error: true }))
       ]);
+      setSleepTargets(sleepTargetResult && sleepTargetResult.data, residentsData);
       kanaByResidentId = {};
       (kanaResult && kanaResult.data || []).forEach(row => { kanaByResidentId[row.resident_id] = row.kana; });
 
@@ -4142,6 +4373,7 @@
           bindBowelSectionEvents(bowelBlock);
           const patrolBlock = renderPatrolSection(div, r.id, r.name);
           bindPatrolSectionEvents(patrolBlock);
+          renderSleepSection(div, r.id, () => r.name);
           renderDiaperStepper(div, r.id);
           renderPersonalItems(div, r.id, r.name);
           container.appendChild(div);
@@ -4222,11 +4454,12 @@
       await loadBowelRecords(dateISO);
       restoreBowelDrafts(dateISO);
       loadHandover(dateISO); // 待たない（申し送りは後から差し込む。日報の表示を遅らせない）
-      await Promise.all([loadPatrolRecords(dateISO), loadTemperatureRecords(dateISO), loadBathRecords(dateISO)]);
+      await Promise.all([loadPatrolRecords(dateISO), loadTemperatureRecords(dateISO), loadBathRecords(dateISO), loadSleepSpans(dateISO)]);
       if (!reportLoadSeq.isCurrent(loadSeq)) return; // 日付が切り替わっていれば、その読み込みに任せる
       rerenderPatrolBlocks();
       refreshAllTemperatureRows();
       refreshAllBathRows();
+      refreshAllSleepBlocks();
       if (residentRows.length > 0) renderResidentTabsBar(); // 利用者の構成が決まった直後に1回だけ作る（日付切替では作り直さない）
       reportLoadedFor = dateISO;
       offerDraftRestore(dateISO, (reportData && reportData.residents) || {});
