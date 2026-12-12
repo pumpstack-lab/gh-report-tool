@@ -202,6 +202,8 @@ def main():
             # 4. コピー
             page.evaluate("() => { window.__copied = null; navigator.clipboard.writeText = async (t) => { window.__copied = t; }; }")
             record("コピーのボタンが出る", page.locator(".sleep-copy-btn").is_visible())
+            copy_h = page.locator(".sleep-copy-btn").bounding_box()["height"]
+            record("コピーのボタンの高さは 44px 以上", copy_h >= 44, str(copy_h))
             page.locator(".sleep-copy-btn").click()
             page.wait_for_timeout(200)
             copied = page.evaluate("() => window.__copied")
@@ -268,6 +270,23 @@ def main():
             page.wait_for_timeout(900)
             record("ほかの端末で消されていた→読み直して知らせる（行を勝手に作り直さない）", "ほかの端末" in page.locator(".sleep-block-msg").inner_text()
                    and len(rows) == 0 and srow(page).locator(".sleep-sh").input_value() == "" and errors == [], f"rows={len(rows)} {errors}")
+            page.close()
+
+            # 9b. ぶつかった時、同じ人の別の行に打ちかけの文字は残す
+            two = [{"id": 1, "resident_id": 102, "report_date": DATE, "start_min": 1320, "end_min": None, "wake_note": None},
+                   {"id": 2, "resident_id": 102, "report_date": DATE, "start_min": 110, "end_min": 300, "wake_note": None}]
+            page, rows, calls, gets, errors = open_page(b, rows=two)
+            del rows[0]    # 開いた後に、ほかの端末が 1 行目だけ消した
+            srow(page, 1).locator(".sleep-note").type("物音")   # 2 行目に打ちかけ（欄を離れていない）
+            page.evaluate("""() => { const s = document.querySelectorAll('.sleep-row')[0].querySelector('.sleep-eh'); s.value = '1';
+                s.dispatchEvent(new Event('change', { bubbles: true })); const m = document.querySelectorAll('.sleep-row')[0].querySelector('.sleep-em');
+                m.value = '30'; m.dispatchEvent(new Event('change', { bubbles: true })); }""")
+            page.wait_for_timeout(700)
+            kept = page.locator(".sleep-row:visible .sleep-note").evaluate_all("els => els.map(e => e.value)")
+            record("ぶつかっても、別の行に打ちかけの文字（物音）は消えない", "物音" in kept and "ほかの端末" in page.locator(".sleep-block-msg").inner_text()
+                   and page.locator(".sleep-row:visible").count() == 1, f"{kept} rows={page.locator('.sleep-row:visible').count()}")
+            page.wait_for_timeout(1800)
+            record("打ちかけの文字は、その後ふつうに保存される", len(rows) == 1 and rows[0].get("wake_note") == "物音" and errors == [], f"{rows} {errors}")
             page.close()
 
             # 10. 遅い回線で続けて選ぶ→行は 1 つ

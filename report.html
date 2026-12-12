@@ -657,7 +657,7 @@
     .sleep-block { display:flex; flex-direction:column; gap:8px; margin-top:10px; padding-top:10px; border-top:1px dashed #d9c7b8; font-size:13px; }
     .sleep-header { display:flex; justify-content:space-between; align-items:center; gap:8px; }
     .sleep-label { font-weight:bold; color:#c2570c; }
-    .sleep-copy-btn { padding:4px 10px; font-size:12px; font-family:inherit; background:#fff; color:#c2570c; border:1px solid #dd6a12; border-radius:6px; }
+    .sleep-copy-btn { min-height:44px; padding:0 14px; font-size:13px; font-family:inherit; background:#fff; color:#c2570c; border:1px solid #dd6a12; border-radius:6px; }
     .sleep-rows { display:flex; flex-direction:column; gap:10px; }
     .sleep-row { display:flex; flex-direction:column; gap:6px; padding:8px; border:1px solid #eadfd5; border-radius:8px; background:#fffdfb; }
     .sleep-trow { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
@@ -2233,13 +2233,19 @@
         if (row._sleepQuietTimer) { clearTimeout(row._sleepQuietTimer); row._sleepQuietTimer = null; persistSleep(row); }
       });
     }
+    /** その行を今さわっているか（送信中・送り直し待ち・打ちかけ・欄に居る・まだ保存していない中身がある） */
+    function sleepRowTouched(r) {
+      if (r._sleepBusy || r._sleepDirty || r._sleepRetry || r._sleepQuietTimer || r.contains(document.activeElement)) return true;
+      const d = SleepLogic.decide(sleepStateOf(r), !!r._sleepRec);
+      if (d.hint || d.error) return true;
+      if (!r._sleepRec) return d.action !== 'none';
+      return d.action !== 'save' || !SleepLogic.sameFields(d.fields, r._sleepRec);
+    }
     /** 画面に戻った時、触っている行が無ければ読み直す（ほかの端末が足した・直した行を古いまま上書きしないため） */
     async function reloadSleepIfIdle() {
       if (!sleepEnabled || sleepLoadedForDate !== dateEl.value) return;
       const rows = Array.from(document.querySelectorAll('.sleep-row'));
-      const busy = rows.some(r => r._sleepBusy || r._sleepRetry || r._sleepQuietTimer || r.contains(document.activeElement)
-        || (!r._sleepRec && SleepLogic.decide(sleepStateOf(r), false).action !== 'none') || (!r._sleepRec && SleepLogic.decide(sleepStateOf(r), false).hint));
-      if (busy) return;
+      if (rows.some(sleepRowTouched)) return;
       const dateAt = dateEl.value;
       await loadSleepSpans(dateAt);
       if (dateEl.value === dateAt && sleepLoadedForDate === dateAt) refreshAllSleepBlocks();
@@ -2285,7 +2291,15 @@
         if (stale()) return;
         if (error) { console.error('sleep_spans reload failed:', error.message); fail(); return; }
         sleepSpans[residentId] = data || [];
-        refreshSleepBlock(block);
+        // 同じ人のほかの行で、打ちかけ・送信中のものは残す（丸ごと作り直すと打ちかけの文字が消える）
+        const keep = Array.from(block.querySelectorAll('.sleep-row')).filter(r => r !== row && sleepRowTouched(r));
+        if (keep.length === 0) refreshSleepBlock(block);
+        else {
+          const keptIds = new Set(keep.map(r => r._sleepRec && r._sleepRec.id).filter(id => id != null));
+          block.querySelectorAll('.sleep-row').forEach(r => { if (!keep.includes(r)) r.remove(); });
+          SleepLogic.sortRows(sleepSpans[residentId].filter(rec => !keptIds.has(rec.id))).forEach(rec => appendSleepRow(block, rec));
+          refreshSleepCopy(block);
+        }
         const msg = block.querySelector('.sleep-block-msg'); msg.textContent = SLEEP_CONFLICT_NOTE; msg.style.display = '';
       };
       if (d.action === 'none') { saySleep(row, d.error || d.hint || '', d.error ? 'is-error' : 'is-hint'); return; }
